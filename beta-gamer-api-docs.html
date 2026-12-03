@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Beta Gamer — API Documentation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0a0b0d;
+    --panel:#121417;
+    --panel-2:#181b1f;
+    --hair:#26292e;
+    --hair-soft:#1d2024;
+    --ivory:#eee9df;
+    --ivory-dim:#a8a49b;
+    --grey:#878b90;
+    --grey-dim:#5b5f64;
+    --brass:#c9a24a;
+    --brass-bright:#e3c274;
+    --brass-dim:#8a7238;
+    --felt:#1f4a3d;
+    --felt-bright:#3f8f72;
+    --claret:#8a3b3b;
+    --claret-bright:#c15b5b;
+    --azure:#3d6a8a;
+    --azure-bright:#5b9bc1;
+    --radius:10px;
+    --serif:'Fraunces', Georgia, serif;
+    --sans:'Inter', -apple-system, sans-serif;
+    --mono:'JetBrains Mono', ui-monospace, monospace;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0; background:var(--ink); color:var(--ivory-dim);
+    font-family:var(--sans); font-size:15px; line-height:1.65;
+    -webkit-font-smoothing:antialiased;
+  }
+  ::selection{background:var(--brass); color:#0a0b0d;}
+
+  /* ───────── layout ───────── */
+  .shell{display:grid; grid-template-columns:280px 1fr; min-height:100vh; max-width:1440px; margin:0 auto;}
+  @media (max-width:960px){ .shell{grid-template-columns:1fr;} .sidebar{display:none;} }
+
+  /* ───────── sidebar ───────── */
+  .sidebar{
+    position:sticky; top:0; align-self:start; height:100vh; overflow-y:auto;
+    border-right:1px solid var(--hair); padding:28px 0 60px;
+    scrollbar-width:thin; scrollbar-color:var(--hair) transparent;
+  }
+  .sidebar::-webkit-scrollbar{width:6px;}
+  .sidebar::-webkit-scrollbar-thumb{background:var(--hair); border-radius:3px;}
+  .brand{display:flex; align-items:center; gap:12px; padding:0 26px 26px; border-bottom:1px solid var(--hair); margin-bottom:20px;}
+  .seal{
+    width:38px; height:38px; border-radius:50%; flex-shrink:0;
+    background:radial-gradient(circle at 32% 28%, #f0d999, var(--brass) 45%, var(--brass-dim) 100%);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 0 0 1px rgba(201,162,74,.25), inset 0 1px 2px rgba(255,255,255,.4);
+  }
+  .seal span{font-family:var(--serif); font-weight:700; font-size:17px; color:#241d0c;}
+  .brand-name{font-family:var(--serif); font-weight:600; font-size:18px; color:var(--ivory); letter-spacing:.02em;}
+  .brand-sub{font-size:10.5px; color:var(--grey-dim); text-transform:uppercase; letter-spacing:.14em; margin-top:1px;}
+
+  .nav-group{padding:0 16px; margin-bottom:6px;}
+  .nav-title{
+    font-size:10.5px; text-transform:uppercase; letter-spacing:.14em; color:var(--grey-dim);
+    padding:16px 10px 8px; font-weight:600;
+  }
+  .nav-link{
+    display:flex; align-items:center; gap:9px; padding:7px 10px; border-radius:7px;
+    color:var(--ivory-dim); text-decoration:none; font-size:13.5px; transition:background .15s, color .15s;
+    border-left:2px solid transparent;
+  }
+  .nav-link:hover{background:var(--panel); color:var(--ivory);}
+  .nav-link.active{color:var(--brass-bright); border-left:2px solid var(--brass);}
+  .nav-link .dot{width:5px; height:5px; border-radius:50%; background:var(--hair); flex-shrink:0;}
+
+  /* ───────── main ───────── */
+  main{padding:0 0 120px;}
+  .topbar{
+    position:sticky; top:0; z-index:5; backdrop-filter:blur(10px);
+    background:rgba(10,11,13,.82); border-bottom:1px solid var(--hair);
+    padding:14px 56px; display:flex; align-items:center; justify-content:space-between; gap:20px;
+  }
+  .topbar .path{font-family:var(--mono); font-size:12px; color:var(--grey-dim);}
+  .topbar .env{
+    display:flex; gap:8px; align-items:center; font-size:11.5px; color:var(--grey);
+  }
+  .env .pip{width:6px;height:6px;border-radius:50%;background:var(--felt-bright);box-shadow:0 0 6px var(--felt-bright);}
+
+  .content{padding:64px 56px 0;}
+  @media (max-width:640px){ .content{padding:40px 20px 0;} .topbar{padding:12px 20px;} }
+  .content section{padding-bottom:88px; border-bottom:1px solid var(--hair-soft); margin-bottom:0;}
+  .content section:last-child{border-bottom:none;}
+
+  .eyebrow{
+    font-family:var(--mono); font-size:11px; letter-spacing:.16em; text-transform:uppercase;
+    color:var(--brass); margin-bottom:14px; display:flex; align-items:center; gap:10px;
+  }
+  .eyebrow::before{content:''; width:22px; height:1px; background:var(--brass-dim);}
+  h1.page-title{
+    font-family:var(--serif); font-weight:600; font-size:44px; color:var(--ivory); margin:0 0 16px;
+    letter-spacing:-.01em; line-height:1.1;
+  }
+  h2{font-family:var(--serif); font-weight:600; font-size:27px; color:var(--ivory); margin:0 0 18px;}
+  h3{font-family:var(--serif); font-weight:600; font-size:19px; color:var(--ivory); margin:34px 0 12px;}
+  h4{font-family:var(--sans); font-weight:600; font-size:14px; color:var(--brass-bright); margin:22px 0 8px; letter-spacing:.02em;}
+  p{margin:0 0 16px; max-width:74ch; color:var(--ivory-dim);}
+  p.lede{font-size:16.5px; color:var(--grey); max-width:64ch;}
+  a{color:var(--brass-bright);}
+  code{font-family:var(--mono); font-size:.86em; background:var(--panel); border:1px solid var(--hair); padding:1.5px 6px; border-radius:4px; color:var(--brass-bright);}
+
+  hr.rule{border:none; border-top:1px solid var(--hair); margin:40px 0;}
+
+  /* ───────── badges & pills ───────── */
+  .badge{
+    display:inline-flex; align-items:center; gap:6px; font-family:var(--mono); font-size:11px;
+    padding:4px 10px; border-radius:100px; border:1px solid transparent; font-weight:500; letter-spacing:.02em;
+  }
+  .b-brass{background:rgba(201,162,74,.1); color:var(--brass-bright); border-color:rgba(201,162,74,.35);}
+  .b-felt{background:rgba(63,143,114,.1); color:var(--felt-bright); border-color:rgba(63,143,114,.35);}
+  .b-claret{background:rgba(193,91,91,.1); color:var(--claret-bright); border-color:rgba(193,91,91,.35);}
+  .b-azure{background:rgba(91,155,193,.1); color:var(--azure-bright); border-color:rgba(91,155,193,.35);}
+  .b-grey{background:rgba(135,139,144,.1); color:var(--grey); border-color:rgba(135,139,144,.3);}
+
+  .method{font-family:var(--mono); font-weight:700; font-size:11px; padding:4px 9px; border-radius:5px; letter-spacing:.03em;}
+  .m-get{background:rgba(91,155,193,.14); color:var(--azure-bright);}
+  .m-post{background:rgba(63,143,114,.16); color:var(--felt-bright);}
+  .m-patch{background:rgba(201,162,74,.16); color:var(--brass-bright);}
+  .m-put{background:rgba(201,162,74,.16); color:var(--brass-bright);}
+  .m-delete{background:rgba(193,91,91,.16); color:var(--claret-bright);}
+
+  /* ───────── endpoint card ───────── */
+  .endpoint{
+    background:var(--panel); border:1px solid var(--hair); border-radius:var(--radius);
+    margin:20px 0 32px; overflow:hidden;
+  }
+  .endpoint-head{
+    display:flex; align-items:center; gap:12px; padding:16px 20px; border-bottom:1px solid var(--hair);
+    flex-wrap:wrap;
+  }
+  .endpoint-head code.path{background:none; border:none; color:var(--ivory); font-size:14px; padding:0;}
+  .endpoint-body{padding:20px;}
+  .endpoint-desc{color:var(--grey); font-size:13.5px; margin:0 0 0; padding:0 20px 16px;}
+
+  /* ───────── code panel ───────── */
+  .code{
+    background:#0d0f11; border:1px solid var(--hair); border-radius:8px; padding:18px 20px;
+    overflow-x:auto; margin:14px 0 20px; position:relative;
+  }
+  .code pre{margin:0; font-family:var(--mono); font-size:12.6px; line-height:1.7; color:#d8d3c6;}
+  .code .c-key{color:var(--azure-bright);}
+  .code .c-str{color:var(--felt-bright);}
+  .code .c-num{color:var(--brass-bright);}
+  .code .c-com{color:var(--grey-dim); font-style:italic;}
+  .code-label{
+    font-family:var(--mono); font-size:10px; text-transform:uppercase; letter-spacing:.12em;
+    color:var(--grey-dim); margin-bottom:8px; display:block;
+  }
+
+  /* ───────── tables ───────── */
+  table{width:100%; border-collapse:collapse; font-size:13px; margin:8px 0 28px;}
+  thead th{
+    text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.1em; color:var(--grey-dim);
+    padding:0 14px 10px; font-weight:600; border-bottom:1px solid var(--hair);
+  }
+  tbody td{padding:12px 14px; border-bottom:1px solid var(--hair-soft); color:var(--ivory-dim); vertical-align:top;}
+  tbody tr:last-child td{border-bottom:1px solid var(--hair);}
+  tbody tr:hover td{background:var(--panel);}
+  td code{white-space:nowrap;}
+  .req{color:var(--claret-bright); font-size:11px; font-family:var(--mono);}
+  .opt{color:var(--grey-dim); font-size:11px; font-family:var(--mono);}
+
+  /* ───────── cards grid ───────── */
+  .grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin:24px 0 32px;}
+  .grid2{display:grid; grid-template-columns:repeat(2,1fr); gap:16px; margin:24px 0 32px;}
+  @media (max-width:760px){ .grid3, .grid2{grid-template-columns:1fr;} }
+  .card{background:var(--panel); border:1px solid var(--hair); border-radius:var(--radius); padding:20px;}
+  .card .icon{font-size:20px; margin-bottom:10px; display:block;}
+  .card h5{margin:0 0 6px; font-family:var(--sans); font-size:14px; font-weight:600; color:var(--ivory);}
+  .card p{font-size:13px; color:var(--grey); margin:0;}
+
+  /* callouts */
+  .callout{border-radius:var(--radius); padding:16px 18px; margin:20px 0 28px; font-size:13.5px; border:1px solid; display:flex; gap:12px;}
+  .callout .ic{flex-shrink:0; font-size:15px; margin-top:1px;}
+  .callout-warn{background:rgba(201,162,74,.06); border-color:rgba(201,162,74,.3); color:#e0cb95;}
+  .callout-danger{background:rgba(193,91,91,.06); border-color:rgba(193,91,91,.3); color:#dcaaaa;}
+  .callout-info{background:rgba(91,155,193,.06); border-color:rgba(91,155,193,.3); color:#a9cfe3;}
+
+  /* game cards */
+  .game-card{
+    border:1px solid var(--hair); border-radius:var(--radius); padding:22px; background:var(--panel);
+    position:relative; overflow:hidden;
+  }
+  .game-card::before{content:''; position:absolute; top:0; left:0; right:0; height:2px; background:var(--accent, var(--brass));}
+  .game-card .emoji{font-size:26px; display:block; margin-bottom:10px;}
+  .game-card h5{font-family:var(--serif); font-size:19px; font-weight:600; color:var(--ivory); margin:0 0 4px;}
+  .game-card .tag{font-family:var(--mono); font-size:10.5px; color:var(--grey-dim); margin-bottom:12px; display:block;}
+  .game-card p{font-size:13px; color:var(--grey); margin:0 0 14px;}
+  .game-meta{display:flex; flex-wrap:wrap; gap:6px;}
+
+  .flow{counter-reset:step; margin:24px 0 32px;}
+  .flow-step{display:flex; gap:18px; margin-bottom:22px;}
+  .flow-num{
+    counter-increment:step; width:30px; height:30px; border-radius:50%; flex-shrink:0;
+    border:1px solid var(--brass-dim); color:var(--brass-bright); font-family:var(--mono); font-size:13px;
+    display:flex; align-items:center; justify-content:center; font-weight:600;
+  }
+  .flow-num::before{content:counter(step);}
+  .flow-text .t{color:var(--ivory); font-weight:600; margin-bottom:2px;}
+  .flow-text .d{color:var(--grey); font-size:13.5px;}
+
+  footer.docfoot{padding:56px 56px 0; color:var(--grey-dim); font-size:12.5px; border-top:1px solid var(--hair); margin-top:20px;}
+
+  ::-webkit-scrollbar{height:8px;}
+  ::-webkit-scrollbar-thumb{background:var(--hair); border-radius:4px;}
+
+  .kicker-row{display:flex; gap:10px; flex-wrap:wrap; margin:22px 0 40px;}
+</style>
+</head>
+<body>
+
+<div class="shell">
+
+  <!-- ══════════════ SIDEBAR ══════════════ -->
+  <nav class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="seal"><span>β</span></div>
+      <div>
+        <div class="brand-name">Beta Gamer</div>
+        <div class="brand-sub">API Reference · v1</div>
+      </div>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-title">Introduction</div>
+      <a class="nav-link" href="#overview"><span class="dot"></span>Overview</a>
+      <a class="nav-link" href="#architecture"><span class="dot"></span>Architecture</a>
+      <a class="nav-link" href="#quickstart"><span class="dot"></span>Quickstart</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-title">Foundations</div>
+      <a class="nav-link" href="#authentication"><span class="dot"></span>Authentication</a>
+      <a class="nav-link" href="#modes"><span class="dot"></span>Session modes</a>
+      <a class="nav-link" href="#integrity"><span class="dot"></span>Device integrity</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-title">Sessions</div>
+      <a class="nav-link" href="#create-session"><span class="dot"></span>Create a session</a>
+      <a class="nav-link" href="#get-session"><span class="dot"></span>Retrieve a session</a>
+      <a class="nav-link" href="#join-session"><span class="dot"></span>Join a private room</a>
+      <a class="nav-link" href="#validate-session"><span class="dot"></span>Validate a token</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-title">Bots</div>
+      <a class="nav-link" href="#bots-crud"><span class="dot"></span>Manage bots</a>
+      <a class="nav-link" href="#bots-inject"><span class="dot"></span>Add a bot to a session</a>
+      <a class="nav-link" href="#bots-matchmaking"><span class="dot"></span>Matchmaking fallback</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-title">Games reference</div>
+      <a class="nav-link" href="#games-overview"><span class="dot"></span>All games</a>
+      <a class="nav-link" href="#game-chess"><span class="dot"></span>Chess</a>
+      <a class="nav-link" href="#game-checkers"><span class="dot"></span>Checkers</a>
+      <a class="nav-link" href="#game-connect4"><span class="dot"></span>Connect 4</a>
+      <a class="nav-link" href="#game-tictactoe"><span class="dot"></span>Tic-Tac-Toe</a>
+      <a class="nav-link" href="#game-pool"><span class="dot"></span>Pool</a>
+      <a class="nav-link" href="#game-chkobe"><span class="dot"></span>Chkobe</a>
+      <a class="nav-link" href="#game-archery"><span class="dot"></span>Archery</a>
+      <a class="nav-link" href="#game-runner"><span class="dot"></span>Subway Runner</a>
+      <a class="nav-link" href="#game-ludo"><span class="dot"></span>Ludo <span class="badge b-grey" style="margin-left:auto;">soon</span></a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-title">Realtime & events</div>
+      <a class="nav-link" href="#webhooks"><span class="dot"></span>Webhooks</a>
+      <a class="nav-link" href="#rooms"><span class="dot"></span>Spectator rooms</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-title">Operations</div>
+      <a class="nav-link" href="#errors"><span class="dot"></span>Errors</a>
+      <a class="nav-link" href="#rate-limits"><span class="dot"></span>Rate limits & plans</a>
+      <a class="nav-link" href="#accounts"><span class="dot"></span>Dashboard accounts</a>
+    </div>
+  </nav>
+
+  <!-- ══════════════ MAIN ══════════════ -->
+  <main>
+    <div class="topbar">
+      <span class="path">api.beta-gamer.com / docs</span>
+      <span class="env"><span class="pip"></span> all systems documented</span>
+    </div>
+
+    <div class="content">
+
+      <!-- ═══ OVERVIEW ═══ -->
+      <section id="overview">
+        <div class="eyebrow">Beta Gamer · Games as a Service</div>
+        <h1 class="page-title">Multiplayer games,<br>white-labelled into your app.</h1>
+        <p class="lede">Beta Gamer is a hosted games engine. You bring the players — we run the matchmaking, the real-time state, the bots, and the fair-play checks for eight built-in games, from chess to a physics-based endless runner. This reference reflects the current, shipped behaviour of the API — not the roadmap.</p>
+
+        <div class="kicker-row">
+          <span class="badge b-brass">Base URL — https://api.beta-gamer.com/v1</span>
+          <span class="badge b-felt">REST + WebSocket</span>
+          <span class="badge b-azure">HMAC-signed webhooks</span>
+          <span class="badge b-grey">JSON everywhere</span>
+        </div>
+
+        <div class="callout callout-info">
+          <span class="ic">◆</span>
+          <div>This edition replaces the previous reference, which no longer matched the running service. Four games (<code>pool</code>, <code>chkobe</code>, <code>archery</code>, and the in-progress <code>ludo</code>) were undocumented, and several webhook events described previously (<code>game.move</code>, <code>chess.check</code>, <code>connect4.threat</code>, and others) are not emitted by any code path — they've been removed below in favour of the five events the server actually sends.</div>
+        </div>
+
+        <h2 style="margin-top:44px;">What you get</h2>
+        <div class="grid3">
+          <div class="card"><span class="icon">♞</span><h5>Eight games, one contract</h5><p>Every game — board, cards, or physics — is created, joined, and resolved through the same <code>/sessions</code> endpoint and the same result envelope.</p></div>
+          <div class="card"><span class="icon">🤖</span><h5>Bots on demand</h5><p>Algorithmic or learned opponents can be attached to a live matchmaking queue, or injected directly into a specific pending session.</p></div>
+          <div class="card"><span class="icon">🔔</span><h5>Signed webhooks</h5><p>Every live session posts a signed callback to your server the moment it's created, starts, or ends — no polling required.</p></div>
+          <div class="card"><span class="icon">🛡</span><h5>Tenant isolation</h5><p>Your players only ever match against other players from your tenant, unless you opt in to the shared, anonymous training pool.</p></div>
+          <div class="card"><span class="icon">📱</span><h5>Device integrity</h5><p>Optional Play Integrity / DeviceCheck verification per platform, checked automatically at session creation.</p></div>
+          <div class="card"><span class="icon">🎛</span><h5>Three environments</h5><p><code>live</code>, <code>test</code>, and <code>training</code> modes share infrastructure but never share players or leaderboards.</p></div>
+        </div>
+      </section>
+
+      <!-- ═══ ARCHITECTURE ═══ -->
+      <section id="architecture">
+        <div class="eyebrow">How it fits together</div>
+        <h2>Architecture</h2>
+        <p>Beta Gamer is a multi-tenant service. A <strong>tenant</strong> is your organisation — issued a live key and a test key at registration. A <strong>session</strong> is one instance of one game, scoped to exactly one tenant and one game type, and it is the unit everything else hangs off: matchmaking, bots, results, and webhooks.</p>
+
+        <div class="grid3">
+          <div class="card"><span class="icon">🔑</span><h5>API keys</h5><p><code>bg_live_…</code> for production, <code>bg_test_…</code> for integration testing. Sent as a bearer token on every request.</p></div>
+          <div class="card"><span class="icon">🎮</span><h5>Sessions</h5><p>Created server-side with your API key; a short-lived <code>sessionToken</code> (5 minute TTL) is handed to the client to open the game.</p></div>
+          <div class="card"><span class="icon">🔔</span><h5>Webhooks</h5><p>Signed HTTP callbacks to your registered <code>webhookUrl</code>, fired only for <code>live</code> sessions.</p></div>
+        </div>
+
+        <h3>Request flow</h3>
+        <p>Your backend is always the party holding the API key. The browser or mobile client only ever sees a session token — never the key itself.</p>
+        <div class="code">
+<span class="code-label">sequence</span>
+<pre>Your server            Beta Gamer API              Your client
+    │                        │                          │
+    │  POST /v1/sessions     │                          │
+    │───────────────────────▶│                          │
+    │   { sessionId,         │                          │
+    │◀────sessionToken }─────│                          │
+    │                        │                          │
+    │──── sessionToken ─────────────────────────────────▶│
+    │                        │                          │
+    │                        │◀──── connect (socket) ────│
+    │                        │                          │
+    │◀── webhook: game.ended ┤                          │
+</pre>
+        </div>
+      </section>
+
+      <!-- ═══ QUICKSTART ═══ -->
+      <section id="quickstart">
+        <div class="eyebrow">Zero to first match</div>
+        <h2>Quickstart</h2>
+        <div class="flow">
+          <div class="flow-step"><div class="flow-num"></div><div class="flow-text"><div class="t">Register a tenant</div><div class="d">Create your account and receive a live key, a test key, and a webhook secret. Store all three — they aren't shown again.</div></div></div>
+          <div class="flow-step"><div class="flow-num"></div><div class="flow-text"><div class="t">Create a session from your backend</div><div class="d">Call <code>POST /v1/sessions</code> with the game, mode, and your own player IDs.</div></div></div>
+          <div class="flow-step"><div class="flow-num"></div><div class="flow-text"><div class="t">Hand the token to your client</div><div class="d">Pass the returned <code>sessionToken</code> to your frontend or mobile client, which opens the game view or socket connection.</div></div></div>
+          <div class="flow-step"><div class="flow-num"></div><div class="flow-text"><div class="t">Receive the result</div><div class="d">When the game ends, a signed <code>game.ended</code> webhook lands on your server with the full result payload.</div></div></div>
+        </div>
+
+        <div class="code">
+<span class="code-label">curl — create a live chess session</span>
+<pre>curl -X POST https://api.beta-gamer.com/v1/sessions \
+  -H "Authorization: Bearer bg_live_xxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "game": "chess",
+    "mode": "live",
+    "matchType": "matchmaking",
+    "players": [{ "id": "user_9F2", "displayName": "Alex" }]
+  }'</pre>
+        </div>
+
+        <div class="code">
+<span class="code-label">response — 201 created</span>
+<pre>{
+  <span class="c-key">"sessionId"</span>:       <span class="c-str">"a1b2c3d4-5e6f-7890-abcd-ef1234567890"</span>,
+  <span class="c-key">"sessionToken"</span>:    <span class="c-str">"eyJhbGciOiJIUzI1NiIs..."</span>,
+  <span class="c-key">"expiresIn"</span>:       <span class="c-num">300</span>,
+  <span class="c-key">"game"</span>:            <span class="c-str">"chess"</span>,
+  <span class="c-key">"mode"</span>:            <span class="c-str">"live"</span>,
+  <span class="c-key">"matchType"</span>:       <span class="c-str">"matchmaking"</span>,
+  <span class="c-key">"roomCode"</span>:        <span class="c-num">null</span>,
+  <span class="c-key">"players"</span>:         [{ <span class="c-key">"id"</span>: <span class="c-str">"user_9F2"</span>, <span class="c-key">"displayName"</span>: <span class="c-str">"Alex"</span> }],
+  <span class="c-key">"theme"</span>:           { <span class="c-com">/* your tenant's embed theme */</span> },
+  <span class="c-key">"webhooksEnabled"</span>: <span class="c-num">true</span>
+}</pre>
+        </div>
+      </section>
+
+      <!-- ═══ AUTHENTICATION ═══ -->
+      <section id="authentication">
+        <div class="eyebrow">Foundations</div>
+        <h2>Authentication</h2>
+        <p>Every request to the <code>/v1</code> surface is authenticated with a bearer API key, scoped to your tenant and to one of two environments.</p>
+
+        <div class="code">
+<span class="code-label">header</span>
+<pre>Authorization: Bearer bg_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</pre>
+        </div>
+
+        <table>
+          <thead><tr><th>Prefix</th><th>Environment</th><th>Webhooks</th><th>Allowed modes</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge b-felt">bg_live_</span></td><td>Production</td><td>Fires</td><td><code>live</code>, <code>training</code></td><td>Server-side only</td></tr>
+            <tr><td><span class="badge b-brass">bg_test_</span></td><td>Sandbox</td><td>Never fires</td><td><code>test</code> only</td><td>Safe for CI/CD; rejected for live sessions</td></tr>
+          </tbody>
+        </table>
+
+        <div class="callout callout-danger">
+          <span class="ic">⚠</span>
+          <div>Never ship an API key into browser JS, a mobile bundle, or any client you don't control. The key is exchanged for a five-minute <code>sessionToken</code> server-side; only that token reaches the player's device.</div>
+        </div>
+
+        <h3>Origin allowlist</h3>
+        <p>Each key carries an <code>allowedOrigins</code> list. A request that carries an <code>Origin</code> header not on that list is rejected with <code>403</code> — with one exception: a <code>bg_test_</code> key with no origins configured skips the check entirely, so local development never needs a placeholder origin.</p>
+        <div class="code">
+<span class="code-label">tenant configuration</span>
+<pre>{
+  <span class="c-key">"allowedOrigins"</span>: [
+    <span class="c-str">"https://yourapp.com"</span>,
+    <span class="c-str">"https://staging.yourapp.com"</span>
+  ]
+}</pre>
+        </div>
+
+        <h3>Session tokens</h3>
+        <p>The <code>sessionToken</code> returned by session endpoints is a JWT with a 300-second (5 minute) expiry, carrying the session, tenant, game, mode, and player list. It is what your client passes to the embed SDK or socket layer — not the API key.</p>
+      </section>
+
+      <!-- ═══ MODES ═══ -->
+      <section id="modes">
+        <div class="eyebrow">Foundations</div>
+        <h2>Session modes</h2>
+        <p>The <code>mode</code> field decides which key can create the session, whether webhooks fire, and which pool of players it can match against.</p>
+
+        <div class="grid3">
+          <div class="card"><span class="badge b-felt" style="margin-bottom:10px;">live</span><h5>Production</h5><p>Requires <code>bg_live_</code>. Real user IDs. Tenant-isolated matchmaking. Webhooks fire.</p></div>
+          <div class="card"><span class="badge b-brass" style="margin-bottom:10px;">test</span><h5>Sandbox</h5><p>Requires <code>bg_test_</code>. Real user IDs, tenant-isolated, but no webhooks — safe for CI.</p></div>
+          <div class="card"><span class="badge b-azure" style="margin-bottom:10px;">training</span><h5>Guest / anonymous</h5><p>Requires <code>bg_live_</code>. Player IDs are auto-generated. Cross-tenant practice pool, no webhooks.</p></div>
+        </div>
+
+        <table>
+          <thead><tr><th>Mode</th><th>Can match with</th><th>Player IDs</th><th>Webhooks</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge b-felt">live</span></td><td>Same tenant, live sessions only</td><td>Your own user IDs</td><td>Yes</td></tr>
+            <tr><td><span class="badge b-brass">test</span></td><td>Same tenant, test sessions only</td><td>Your own user IDs</td><td>No</td></tr>
+            <tr><td><span class="badge b-azure">training</span></td><td>Any tenant, training pool</td><td>Server-generated, anonymous</td><td>No</td></tr>
+          </tbody>
+        </table>
+
+        <div class="callout callout-info"><span class="ic">◆</span><div>For a <code>training</code> session you pass <code>playerCount</code> instead of a <code>players[]</code> array — the service invents anonymous identities on your behalf.</div></div>
+      </section>
+
+      <!-- ═══ INTEGRITY ═══ -->
+      <section id="integrity">
+        <div class="eyebrow">Foundations</div>
+        <h2>Device integrity</h2>
+        <p>If you register a platform credential, session creation can optionally verify the calling device via Android Play Integrity or iOS DeviceCheck before the match starts. Credentials are registered once per platform per tenant.</p>
+
+        <div class="endpoint">
+          <div class="endpoint-head"><span class="method m-put">PUT</span><code class="path">/v1/integrity</code></div>
+          <p class="endpoint-desc">Registers or replaces the integrity credential for one platform. One credential per platform per tenant — a second call overwrites the first.</p>
+          <div class="endpoint-body">
+            <table>
+              <thead><tr><th>Field</th><th>Type</th><th></th><th>Description</th></tr></thead>
+              <tbody>
+                <tr><td><code>platform</code></td><td><code>"android" | "ios"</code></td><td class="req">required</td><td>Which platform this credential applies to.</td></tr>
+                <tr><td><code>credential.packageName</code></td><td>string</td><td class="req">android</td><td>Android application ID.</td></tr>
+                <tr><td><code>credential.googleCloudProjectNumber</code></td><td>string</td><td class="req">android</td><td>GCP project number tied to Play Integrity.</td></tr>
+                <tr><td><code>credential.bundleId</code></td><td>string</td><td class="req">ios</td><td>iOS bundle identifier.</td></tr>
+                <tr><td><code>credential.teamId</code></td><td>string</td><td class="req">ios</td><td>Apple Developer team ID.</td></tr>
+              </tbody>
+            </table>
+            <div class="code"><span class="code-label">request body — android</span><pre>{
+  <span class="c-key">"platform"</span>: <span class="c-str">"android"</span>,
+  <span class="c-key">"credential"</span>: {
+    <span class="c-key">"packageName"</span>: <span class="c-str">"com.yourapp.mobile"</span>,
+    <span class="c-key">"googleCloudProjectNumber"</span>: <span class="c-str">"1029384756"</span>
+  }
+}</pre></div>
+          </div>
+        </div>
+
+        <p>Once registered, pass <code>platform</code> and <code>integrityToken</code> when creating a session and the check runs automatically:</p>
+        <div class="code"><span class="code-label">create-session excerpt</span><pre>{
+  <span class="c-key">"game"</span>: <span class="c-str">"chess"</span>,
+  <span class="c-key">"platform"</span>: <span class="c-str">"android"</span>,
+  <span class="c-key">"integrityToken"</span>: <span class="c-str">"&lt;token from the Play Integrity API&gt;"</span>,
+  <span class="c-key">"players"</span>: [ { <span class="c-key">"id"</span>: <span class="c-str">"user_9F2"</span> } ]
+}</pre></div>
+        <div class="callout callout-warn"><span class="ic">◆</span><div>Both <code>platform</code> and <code>integrityToken</code> are optional. If your tenant has no credential registered for that platform, the check is skipped entirely rather than failing closed. Currently, a rooted or jailbroken verdict is recorded but does not block session creation.</div></div>
+      </section>
+
+      <!-- ═══ CREATE SESSION ═══ -->
+      <section id="create-session">
+        <div class="eyebrow">Sessions</div>
+        <h2>Create a session</h2>
+        <div class="endpoint">
+          <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/v1/sessions</code></div>
+          <p class="endpoint-desc">Creates a new session for one of the eight supported games. Returns a short-lived session token for your client.</p>
+          <div class="endpoint-body">
+            <h4>Body parameters</h4>
+            <table>
+              <thead><tr><th>Field</th><th>Type</th><th></th><th>Description</th></tr></thead>
+              <tbody>
+                <tr><td><code>game</code></td><td>string</td><td class="req">required</td><td><code>chess</code> · <code>checkers</code> · <code>connect4</code> · <code>tictactoe</code> · <code>subway-runner</code> · <code>pool</code> · <code>chkobe</code> · <code>archery</code></td></tr>
+                <tr><td><code>mode</code></td><td>string</td><td class="opt">optional</td><td>Defaults to <code>live</code> for a live key, <code>test</code> for a test key. Test keys cannot request <code>live</code>.</td></tr>
+                <tr><td><code>matchType</code></td><td>string</td><td class="opt">optional</td><td><code>matchmaking</code> (default) · <code>private</code> · <code>bot</code> · <code>hosted</code></td></tr>
+                <tr><td><code>players</code></td><td>array</td><td class="req">live / test</td><td>Array of <code>{ id, displayName }</code>. Required for every mode except <code>training</code>.</td></tr>
+                <tr><td><code>playerCount</code></td><td>number</td><td class="opt">training only</td><td>How many anonymous players to generate (max 2).</td></tr>
+                <tr><td><code>platform</code></td><td>string</td><td class="opt">optional</td><td><code>android</code> or <code>ios</code> — triggers a device integrity check if a credential exists.</td></tr>
+                <tr><td><code>integrityToken</code></td><td>string</td><td class="opt">optional</td><td>Attestation token from the platform's integrity SDK.</td></tr>
+              </tbody>
+            </table>
+
+            <div class="callout callout-info"><span class="ic">◆</span><div><code>subway-runner</code> is single-player and only accepts <code>matchType: "bot"</code> — it will reject any other match type with <code>400</code>.</div></div>
+
+            <h4>Response — 201</h4>
+            <table>
+              <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+              <tbody>
+                <tr><td><code>sessionId</code></td><td>string</td><td>Unique session identifier.</td></tr>
+                <tr><td><code>sessionToken</code></td><td>string (JWT)</td><td>Hand this to the client. Expires in <code>expiresIn</code> seconds (300).</td></tr>
+                <tr><td><code>roomCode</code></td><td>string | null</td><td>Present only for <code>private</code> / <code>hosted</code> match types — share it with the second player.</td></tr>
+                <tr><td><code>theme</code></td><td>object</td><td>Your tenant's embed theme (colours, logo, font) so the client can render on-brand.</td></tr>
+                <tr><td><code>webhooksEnabled</code></td><td>boolean</td><td><code>true</code> only when <code>mode</code> is <code>live</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <h3>Match types</h3>
+        <div class="grid2">
+          <div class="card"><h5>matchmaking</h5><p>Default. The player is placed in your tenant's queue and paired by rating when an opponent is available.</p></div>
+          <div class="card"><h5>bot</h5><p>Pass one player; the second seat is filled by a bot, either immediately or after a matchmaking fallback delay — see <a href="#bots-matchmaking">Matchmaking fallback</a>.</p></div>
+          <div class="card"><h5>private</h5><p>Pass the host only. A <code>roomCode</code> is returned; the second player calls <a href="#join-session">/v1/sessions/join</a> with that code.</p></div>
+          <div class="card"><h5>hosted</h5><p>Same shape as <code>private</code>, intended for spectated or tournament-style rooms hosted by your own backend.</p></div>
+        </div>
+      </section>
+
+      <!-- ═══ GET SESSION ═══ -->
+      <section id="get-session">
+        <div class="eyebrow">Sessions</div>
+        <h2>Retrieve a session</h2>
+        <div class="endpoint">
+          <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/v1/sessions/:id?game=chess</code></div>
+          <p class="endpoint-desc">Fetches a single session, including its result once the game has ended. Requires the same tenant that created it.</p>
+          <div class="endpoint-body">
+            <table>
+              <thead><tr><th>Field</th><th>Location</th><th></th><th>Description</th></tr></thead>
+              <tbody>
+                <tr><td><code>id</code></td><td>path</td><td class="req">required</td><td>The <code>sessionId</code> from creation.</td></tr>
+                <tr><td><code>game</code></td><td>query</td><td class="req">required</td><td>Sessions are sharded per game table — this tells the API where to look.</td></tr>
+              </tbody>
+            </table>
+            <div class="code"><span class="code-label">response — 200</span><pre>{
+  <span class="c-key">"id"</span>: <span class="c-str">"a1b2c3d4-..."</span>,
+  <span class="c-key">"tenantId"</span>: <span class="c-str">"t_9c21..."</span>,
+  <span class="c-key">"game"</span>: <span class="c-str">"chess"</span>,
+  <span class="c-key">"mode"</span>: <span class="c-str">"live"</span>,
+  <span class="c-key">"matchType"</span>: <span class="c-str">"matchmaking"</span>,
+  <span class="c-key">"status"</span>: <span class="c-str">"ended"</span>,     <span class="c-com">// pending | active | ended</span>
+  <span class="c-key">"players"</span>: [ <span class="c-com">/* SessionPlayer[] */</span> ],
+  <span class="c-key">"result"</span>: { <span class="c-com">/* GameResult, see Games Reference */</span> },
+  <span class="c-key">"createdAt"</span>: <span class="c-str">"2026-06-02T14:00:00Z"</span>,
+  <span class="c-key">"endedAt"</span>: <span class="c-str">"2026-06-02T14:11:32Z"</span>
+}</pre></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ JOIN SESSION ═══ -->
+      <section id="join-session">
+        <div class="eyebrow">Sessions</div>
+        <h2>Join a private room</h2>
+        <div class="endpoint">
+          <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/v1/sessions/join</code></div>
+          <p class="endpoint-desc">Adds a second player to a <code>private</code> or <code>hosted</code> session using its room code, and returns a fresh session token for the joiner.</p>
+          <div class="endpoint-body">
+            <table>
+              <thead><tr><th>Field</th><th>Type</th><th></th><th>Description</th></tr></thead>
+              <tbody>
+                <tr><td><code>roomCode</code></td><td>string</td><td class="req">required</td><td>Returned from session creation.</td></tr>
+                <tr><td><code>game</code></td><td>string</td><td class="req">required</td><td>Must match the room's game.</td></tr>
+                <tr><td><code>player.id</code></td><td>string</td><td class="req">required</td><td>Joining player's own user ID.</td></tr>
+                <tr><td><code>player.displayName</code></td><td>string</td><td class="opt">optional</td><td>Defaults to <code>player.id</code> if omitted.</td></tr>
+              </tbody>
+            </table>
+            <p>A <code>player.joined</code> webhook fires (live mode only) and the response mirrors the session-creation shape, with the updated <code>players</code> array.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ VALIDATE SESSION ═══ -->
+      <section id="validate-session">
+        <div class="eyebrow">Sessions</div>
+        <h2>Validate a token</h2>
+        <div class="endpoint">
+          <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/v1/sessions/validate?token=…</code></div>
+          <p class="endpoint-desc">Unauthenticated lookup used by embed clients to confirm session status directly from a (possibly expired) session token — no API key needed, since the token itself proves knowledge of the session.</p>
+          <div class="endpoint-body">
+            <div class="code"><span class="code-label">response — 200</span><pre>{
+  <span class="c-key">"status"</span>: <span class="c-str">"ended"</span>,
+  <span class="c-key">"game"</span>: <span class="c-str">"chess"</span>,
+  <span class="c-key">"result"</span>: { <span class="c-com">/* GameResult */</span> },
+  <span class="c-key">"fen"</span>: <span class="c-str">"rnbqkb1r/pp3ppp/..."</span>  <span class="c-com">// chess only, derived from the stored PGN</span>
+}</pre></div>
+            <p style="font-size:13px; color:var(--grey-dim);">The <code>fen</code> field is chess-specific — if a stored FEN isn't available, it's reconstructed on the fly from the session's PGN.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ REFRESH TOKEN + CONNECTION ═══ -->
+      <section id="refresh-token">
+        <div class="eyebrow">Sessions</div>
+        <h2>Refresh a player token</h2>
+        <div class="endpoint">
+          <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/v1/sessions/:id/token?game=chess</code></div>
+          <p class="endpoint-desc">A player's session token lives only a few minutes and is checked when the socket <em>connects</em>. A player who drops mid-match and comes back later is turned away at the door with <code>TOKEN_EXPIRED</code> (below). Your backend — which has already signed that player in — asks here for a fresh token and hands it to them. Call it from your server, never from the browser: it needs your API key.</p>
+          <div class="endpoint-body">
+            <div class="code"><span class="code-label">body</span><pre>{ <span class="c-key">"playerId"</span>: <span class="c-str">"user_1"</span> }</pre></div>
+            <div class="code"><span class="code-label">response — 200</span><pre>{
+  <span class="c-key">"sessionToken"</span>: <span class="c-str">"eyJhbGciOi…"</span>,
+  <span class="c-key">"expiresIn"</span>: <span class="c-num">300</span>
+}</pre></div>
+            <p style="font-size:13px;">It only re-issues what the session already granted — the same session, player and game — and never adds anyone to a session. <span class="badge b-brass">404</span> is returned for an unknown session, another tenant's session, or a player who is not in it (deliberately indistinguishable). <span class="badge b-azure">409</span> means the session has ended, or that player's match is already over: there is nothing to reconnect to, so ask your own records how it ended. <span class="badge b-azure">400</span> for a missing <code>game</code> or <code>playerId</code>.</p>
+          </div>
+        </div>
+
+        <h3>Staying connected</h3>
+        <p style="font-size:13px;"><strong>Ping.</strong> Every game namespace answers <code>net:ping</code>, for players and spectators alike. Send it with an acknowledgement callback and time the round trip: <code>socket.timeout(5000).emit('net:ping', (err) =&gt; …)</code>. It touches no game state and needs no seat or room. Use it for a latency readout and to notice a dead connection sooner than the transport does.</p>
+        <p style="font-size:13px;"><strong>Getting back in.</strong> After a drop, socket.io opens a new connection with a new socket id. Emit <code>game:reconnect</code> with your <code>playerId</code> to take your seat back: on success you receive <code>game:reconnected</code> with the game state. If the seat cannot be given back — the match is over (for instance the 60-second reconnect window ran out) or the room no longer exists — you receive <code>game:reconnect:failed</code> with <code>{ "reason": "match_over" }</code> (and the plain <code>error</code> older clients understand). It says nothing about who won or why; the tenant's own backend is the record of that.</p>
+        <p style="font-size:13px;"><strong>Refused handshakes.</strong> If the socket is refused at connect, <code>connect_error.data.code</code> says why: <code>TOKEN_EXPIRED</code> (fetch a fresh token as above and connect again) or <code>TOKEN_INVALID</code> (this token was never good). socket.io retries a network failure by itself but <em>not</em> a refused handshake, so call <code>socket.connect()</code> again after swapping the token — an <code>auth</code> function that reads the current token at each attempt makes that a one-liner.</p>
+        <p style="font-size:13px;"><strong>Moves while offline.</strong> socket.io holds an event emitted while disconnected and sends it the moment the socket is back — before <code>game:reconnect</code> has restored the seat, so the server refuses it (<code>Not your seat</code>). Drop sends while the socket is down instead of queueing them.</p>
+      </section>
+
+      <!-- ═══ BOTS CRUD ═══ -->
+      <section id="bots-crud">
+        <div class="eyebrow">Bots</div>
+        <h2>Manage bots</h2>
+        <p>Bots are tenant-owned identities that can be placed into the matchmaking pool or a specific session. Available for <code>chess</code>, <code>checkers</code>, <code>connect4</code>, and <code>tictactoe</code>.</p>
+
+        <div class="endpoint">
+          <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/v1/bots</code></div>
+          <p class="endpoint-desc">Registers a new bot for a game.</p>
+          <div class="endpoint-body">
+            <table>
+              <thead><tr><th>Field</th><th>Type</th><th></th><th>Description</th></tr></thead>
+              <tbody>
+                <tr><td><code>game</code></td><td>string</td><td class="req">required</td><td>One of the four bot-supported games.</td></tr>
+                <tr><td><code>name</code></td><td>string</td><td class="req">required</td><td>Internal label shown in your dashboard.</td></tr>
+                <tr><td><code>playerId</code></td><td>string</td><td class="req">required</td><td>Must match an existing account ID in your own user system.</td></tr>
+                <tr><td><code>displayName</code></td><td>string</td><td class="req">required</td><td>Name shown to the human opponent in-game.</td></tr>
+                <tr><td><code>botType</code></td><td>string</td><td class="req">required</td><td><code>algorithmic</code> or <code>learned</code>.</td></tr>
+                <tr><td><code>difficulty</code></td><td>string</td><td class="req">if algorithmic</td><td><code>easy</code> · <code>medium</code> · <code>hard</code>.</td></tr>
+                <tr><td><code>targetRating</code></td><td>number</td><td class="req">if learned</td><td><code>3</code>, <code>4</code>, or <code>5</code> — the grade the model is trained toward.</td></tr>
+                <tr><td><code>matchmakingWeight</code></td><td>number</td><td class="opt">optional</td><td>Relative weight when several bots compete for a matchmaking fallback slot. Default <code>100</code>.</td></tr>
+                <tr><td><code>retrainThreshold</code></td><td>number</td><td class="opt">optional</td><td>Games played before a <code>learned</code> bot automatically retrains. Default <code>50</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="card"><h5>GET /v1/bots?game=chess</h5><p>Lists active bots registered for a game.</p></div>
+          <div class="card"><h5>GET /v1/bots/:id</h5><p>Fetches a single bot by ID.</p></div>
+          <div class="card"><h5>PATCH /v1/bots/:id</h5><p>Updates any bot field — difficulty, weight, active state, and so on.</p></div>
+          <div class="card"><h5>DELETE /v1/bots/:id</h5><p>Deactivates a bot; it stops receiving matchmaking traffic.</p></div>
+        </div>
+
+        <h3>Bot types</h3>
+        <table>
+          <thead><tr><th>Type</th><th>Behaviour</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge b-azure">algorithmic</span></td><td>Fixed-strength engine move at one of three difficulty presets.</td></tr>
+            <tr><td><span class="badge b-brass">learned</span></td><td>A per-grade move policy trained from your own tenant's recorded games, refreshed automatically once <code>gamesSinceRetrain</code> passes <code>retrainThreshold</code>.</td></tr>
+          </tbody>
+        </table>
+
+        <h4>Algorithmic difficulty presets (chess)</h4>
+        <table>
+          <thead><tr><th>Difficulty</th><th>Search depth</th><th>Behaviour</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge b-felt">easy</span></td><td>1 ply</td><td>~30% random moves, occasional blunders, responds in 0.5–1.5s.</td></tr>
+            <tr><td><span class="badge b-brass">medium</span></td><td>3 ply</td><td>~15% suboptimal moves, responds in 1–3s.</td></tr>
+            <tr><td><span class="badge b-claret">hard</span></td><td>4 ply</td><td>Always plays the best move found, responds in 2–5s.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- ═══ BOTS INJECT ═══ -->
+      <section id="bots-inject">
+        <div class="eyebrow">Bots</div>
+        <h2>Add a bot to a session</h2>
+        <div class="endpoint">
+          <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/v1/sessions/:id/bots?game=chess</code></div>
+          <p class="endpoint-desc">Drops a bot into a specific <em>pending</em> session — either a named bot you registered, or, if you omit <code>playerId</code>, one the service picks for you by matchmaking weight. If the session's room is already open in memory, the bot is injected live via the socket layer so play can start immediately.</p>
+          <div class="endpoint-body">
+            <table>
+              <thead><tr><th>Field</th><th>Type</th><th></th><th>Description</th></tr></thead>
+              <tbody>
+                <tr><td><code>playerId</code></td><td>string</td><td class="opt">optional</td><td>Omit to let the service auto-select a bot by <code>matchmakingWeight</code>.</td></tr>
+                <tr><td><code>displayName</code></td><td>string</td><td class="opt">optional</td><td>Used only alongside a manual <code>playerId</code>.</td></tr>
+                <tr><td><code>botType</code></td><td>string</td><td class="opt">optional</td><td>Defaults to <code>algorithmic</code> for a manual bot.</td></tr>
+                <tr><td><code>difficulty</code></td><td>string</td><td class="opt">optional</td><td>Defaults to <code>medium</code> for a manual bot.</td></tr>
+              </tbody>
+            </table>
+            <table>
+              <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+              <tbody>
+                <tr><td><code>404</code></td><td>Session not found, or (auto-pick) no active bots exist for that tenant + game.</td></tr>
+                <tr><td><code>409</code></td><td>Session isn't <code>pending</code>, the player is already in it, or the room is already full.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ BOTS MATCHMAKING ═══ -->
+      <section id="bots-matchmaking">
+        <div class="eyebrow">Bots</div>
+        <h2>Matchmaking fallback</h2>
+        <p>Per game, you can configure how long the matchmaking queue waits for a human opponent before falling back to a bot.</p>
+        <div class="grid2">
+          <div class="card"><h5>GET /v1/bots/matchmaking-config?game=chess</h5><p>Reads the current fallback configuration.</p></div>
+          <div class="card"><h5>PATCH /v1/bots/matchmaking-config</h5><p>Updates <code>fallbackDelaySec</code> and <code>enabled</code> for a game.</p></div>
+        </div>
+        <div class="code"><span class="code-label">request body — PATCH</span><pre>{
+  <span class="c-key">"game"</span>: <span class="c-str">"chess"</span>,
+  <span class="c-key">"fallbackDelaySec"</span>: <span class="c-num">20</span>,
+  <span class="c-key">"enabled"</span>: <span class="c-num">true</span>
+}</pre></div>
+        <p>When a bot is selected for fallback, one is chosen from your active bot roster in proportion to each bot's <code>matchmakingWeight</code> — a bot with weight <code>200</code> is picked twice as often as one with weight <code>100</code>.</p>
+      </section>
+
+      <!-- ═══ GAMES OVERVIEW ═══ -->
+      <section id="games-overview">
+        <div class="eyebrow">Games reference</div>
+        <h2>All eight games</h2>
+        <p class="lede">Every game shares the same session and result contract. What differs is match size, supported match types, and the extra fields attached to <code>result.groups[].finalState</code>.</p>
+
+        <table>
+          <thead><tr><th><code>game</code> value</th><th>Players</th><th>Match types</th><th>Bots</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge b-brass">chess</span></td><td>2</td><td>matchmaking, private, bot, hosted</td><td>Yes</td><td>Full PGN + FEN history, clocks, AFK forfeiture.</td></tr>
+            <tr><td><span class="badge b-brass">checkers</span></td><td>2</td><td>matchmaking, private, bot, hosted</td><td>Yes</td><td>Forced captures, multi-jump, king promotion.</td></tr>
+            <tr><td><span class="badge b-brass">connect4</span></td><td>2</td><td>matchmaking, private, bot, hosted</td><td>Yes</td><td>Standard 7×6 board.</td></tr>
+            <tr><td><span class="badge b-brass">tictactoe</span></td><td>2</td><td>matchmaking, private, bot, hosted</td><td>Yes</td><td>3×3 board.</td></tr>
+            <tr><td><span class="badge b-brass">pool</span></td><td>2</td><td>matchmaking, private, hosted</td><td>Yes (client-side physics bot)</td><td>8-ball rules; physics resolved on the client, outcome reported to the server.</td></tr>
+            <tr><td><span class="badge b-brass">chkobe</span></td><td>2–4</td><td>matchmaking, private, hosted</td><td>Yes (heuristic)</td><td>Fast-paced shedding card game, standard 52 + jokers.</td></tr>
+            <tr><td><span class="badge b-brass">archery</span></td><td>2–8</td><td>matchmaking, private, hosted</td><td>No</td><td>Turn-based target archery across multiple sets, with wind and hand tremor.</td></tr>
+            <tr><td><span class="badge b-brass">subway-runner</span></td><td>1</td><td>bot only</td><td>—</td><td>Single-player endless runner; "bot" here simply means "solo session".</td></tr>
+          </tbody>
+        </table>
+        <div class="callout callout-warn"><span class="ic">◆</span><div><code>ludo</code> has a working real-time engine and socket handlers, and reserves a <code>GameType</code> value and a Supabase table, but it is <strong>not yet accepted</strong> by <code>POST /v1/sessions</code> — creating a session with <code>"game": "ludo"</code> currently returns a <code>400</code>. Treat it as reserved, not released.</div></div>
+
+        <h3>Result reasons</h3>
+        <div class="grid2">
+          <div class="card"><h5><code>checkmate</code></h5><p>Chess — a king is checkmated.</p></div>
+          <div class="card"><h5><code>resignation</code></h5><p>A player resigned mid-game.</p></div>
+          <div class="card"><h5><code>timeout</code></h5><p>A player's clock (chess) or turn timer ran out.</p></div>
+          <div class="card"><h5><code>disconnect</code></h5><p>A player failed to reconnect within the grace window.</p></div>
+          <div class="card"><h5><code>draw</code></h5><p>Agreed draw, stalemate, or a game-specific move limit reached.</p></div>
+          <div class="card"><h5><code>collision</code></h5><p>Subway Runner — the runner hit an obstacle, ending the run.</p></div>
+          <div class="card"><h5><code>game_over</code></h5><p>General terminal state — board filled, target cleared, or match limit reached.</p></div>
+        </div>
+
+        <h3>Result envelope</h3>
+        <p>Every ended session's <code>result</code> object follows one shape, whatever the game:</p>
+        <div class="code"><span class="code-label">GameResult</span><pre>{
+  <span class="c-key">"reason"</span>: <span class="c-str">"checkmate"</span>,
+  <span class="c-key">"duration"</span>: <span class="c-num">692</span>,           <span class="c-com">// seconds</span>
+  <span class="c-key">"winnerGroupId"</span>: <span class="c-str">"g_1"</span>,   <span class="c-com">// absent on a draw</span>
+  <span class="c-key">"groups"</span>: [
+    { <span class="c-key">"id"</span>: <span class="c-str">"g_1"</span>, <span class="c-key">"players"</span>: [ <span class="c-com">/* … */</span> ], <span class="c-key">"won"</span>: <span class="c-num">true</span> },
+    { <span class="c-key">"id"</span>: <span class="c-str">"g_2"</span>, <span class="c-key">"players"</span>: [ <span class="c-com">/* … */</span> ], <span class="c-key">"won"</span>: <span class="c-num">false</span> }
+  ],
+  <span class="c-key">"finalState"</span>: { <span class="c-com">/* game-specific snapshot, see each game below */</span> }
+}</pre></div>
+        <p style="font-size:13px;">Chess additionally retains legacy top-level <code>winner</code>, <code>pgn</code>, and <code>fen</code> fields for backward compatibility with the original single-table schema.</p>
+      </section>
+
+      <!-- ═══ CHESS ═══ -->
+      <section id="game-chess">
+        <div class="game-card" style="--accent:var(--brass);">
+          <span class="emoji">♔</span>
+          <h5>Chess</h5>
+          <span class="tag">game: "chess"</span>
+          <p>Classic two-player chess with running clocks, castling, promotion, and AFK forfeiture.</p>
+          <div class="game-meta">
+            <span class="badge b-brass">2 players</span>
+            <span class="badge b-felt">bots</span>
+            <span class="badge b-azure">clocks</span>
+          </div>
+        </div>
+        <h4>Result fields</h4>
+        <table><thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>pgn</code></td><td>string</td><td>Full PGN notation of the game.</td></tr>
+            <tr><td><code>moveCount</code></td><td>number</td><td>Total half-moves (plies) played.</td></tr>
+          </tbody>
+        </table>
+        <p style="font-size:13px;">Moves are exchanged over the socket in UCI notation (e.g. <code>e2e4</code>, <code>e7e8q</code> for promotion). An idle player receives an AFK warning at 60 seconds and is forfeited at 90.</p>
+      </section>
+
+      <!-- ═══ CHECKERS ═══ -->
+      <section id="game-checkers">
+        <div class="game-card" style="--accent:var(--claret);">
+          <span class="emoji">⚫</span>
+          <h5>Checkers</h5>
+          <span class="tag">game: "checkers"</span>
+          <p>Forced captures, multi-jump sequences, and king promotion on reaching the back row.</p>
+          <div class="game-meta"><span class="badge b-brass">2 players</span><span class="badge b-felt">bots</span></div>
+        </div>
+        <h4>Result fields</h4>
+        <table><thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+          <tbody><tr><td><code>moveCount</code></td><td>number</td><td>Total moves played across both players.</td></tr></tbody>
+        </table>
+        <p style="font-size:13px;">A draw is recorded once the move-limit (200 moves) is reached without a capture-forced resolution.</p>
+      </section>
+
+      <!-- ═══ CONNECT4 ═══ -->
+      <section id="game-connect4">
+        <div class="game-card" style="--accent:var(--brass);">
+          <span class="emoji">🔴</span>
+          <h5>Connect 4</h5>
+          <span class="tag">game: "connect4"</span>
+          <p>Standard 7-column, 6-row drop board. First to connect four in any direction wins.</p>
+          <div class="game-meta"><span class="badge b-brass">2 players</span><span class="badge b-felt">bots</span></div>
+        </div>
+        <h4>Result fields</h4>
+        <table><thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+          <tbody><tr><td><code>moveCount</code></td><td>number</td><td>Total column drops made.</td></tr></tbody>
+        </table>
+      </section>
+
+      <!-- ═══ TICTACTOE ═══ -->
+      <section id="game-tictactoe">
+        <div class="game-card" style="--accent:var(--azure);">
+          <span class="emoji">⭕</span>
+          <h5>Tic-Tac-Toe</h5>
+          <span class="tag">game: "tictactoe"</span>
+          <p>The 3×3 classic. Lightweight enough to use as a demo or onboarding game.</p>
+          <div class="game-meta"><span class="badge b-brass">2 players</span><span class="badge b-felt">bots</span></div>
+        </div>
+        <p style="font-size:13px;">No extra result fields beyond the shared envelope.</p>
+      </section>
+
+      <!-- ═══ POOL ═══ -->
+      <section id="game-pool">
+        <div class="game-card" style="--accent:var(--felt);">
+          <span class="emoji">🎱</span>
+          <h5>Pool</h5>
+          <span class="tag">game: "pool"</span>
+          <p>8-ball rules. Groups (red / yellow) are assigned on the first legal pot; the black is only playable once a player has cleared their group.</p>
+          <div class="game-meta"><span class="badge b-brass">2 players</span><span class="badge b-felt">bots</span><span class="badge b-azure">client physics</span></div>
+        </div>
+        <h4>How it's scored</h4>
+        <p>Shot physics resolve on the client; the client reports the outcome of each turn (balls pocketed, fouls, first contact) back to the server, which validates and applies it. A foul on the black (potting it before clearing your group) ends the match in your opponent's favour; potting the cue ball is always a foul and grants ball-in-hand.</p>
+        <table><thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>scores</code></td><td>[number, number]</td><td>Balls legally pocketed per player.</td></tr>
+            <tr><td><code>playerGroups</code></td><td>[string|null, string|null]</td><td>Assigned ball colour per player once groups are decided.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- ═══ CHKOBE ═══ -->
+      <section id="game-chkobe">
+        <div class="game-card" style="--accent:var(--claret);">
+          <span class="emoji">🂡</span>
+          <h5>Chkobe</h5>
+          <span class="tag">game: "chkobe"</span>
+          <p>A fast shedding card game for 2–4 players, played with a standard 52-card deck plus jokers. First to empty their hand wins.</p>
+          <div class="game-meta"><span class="badge b-brass">2–4 players</span><span class="badge b-felt">bots</span></div>
+        </div>
+        <h4>House rules in play</h4>
+        <table><thead><tr><th>Rule</th><th>Value</th></tr></thead>
+          <tbody>
+            <tr><td>Starting hand</td><td>7 cards</td></tr>
+            <tr><td>Draw on no legal play</td><td>1 card</td></tr>
+            <tr><td>Win condition</td><td>First to empty hand</td></tr>
+            <tr><td>Turn direction</td><td>Clockwise</td></tr>
+            <tr><td><code>7</code></td><td>Next player draws 2</td></tr>
+            <tr><td><code>A</code></td><td>Skips the next player</td></tr>
+            <tr><td><code>J</code></td><td>Changes the active suit (wild)</td></tr>
+            <tr><td><code>JOKER</code></td><td>Wild; next player draws 4</td></tr>
+          </tbody>
+        </table>
+        <p style="font-size:13px; color:var(--grey-dim);">Card weights used internally for bot heuristics and future rating math: Joker 40, Ace 11, Jack 20, Ten 10, King 2, Two 2, all others 1.</p>
+      </section>
+
+      <!-- ═══ ARCHERY ═══ -->
+      <section id="game-archery">
+        <div class="game-card" style="--accent:var(--brass);">
+          <span class="emoji">🏹</span>
+          <h5>Archery</h5>
+          <span class="tag">game: "archery"</span>
+          <p>Turn-based target archery for 2–8 players. Two sets of three arrows each, at a simulated 70-metre distance, with optional wind drift and hand tremor.</p>
+          <div class="game-meta"><span class="badge b-brass">2–8 players</span><span class="badge b-azure">no bots yet</span></div>
+        </div>
+        <h4>Scoring rings</h4>
+        <table><thead><tr><th>Ring</th><th>Points</th></tr></thead>
+          <tbody>
+            <tr><td>X / inner-10</td><td>10</td></tr>
+            <tr><td>9 – 1</td><td>Matches ring label</td></tr>
+            <tr><td>Miss (outside all rings)</td><td>0</td></tr>
+          </tbody>
+        </table>
+        <p style="font-size:13px;">Wind (up to 5 m/s) can change direction each set, and a small hand-tremor amplitude is applied to every shot — both configurable per deployment, both default to enabled.</p>
+      </section>
+
+      <!-- ═══ SUBWAY RUNNER ═══ -->
+      <section id="game-runner">
+        <div class="game-card" style="--accent:var(--felt);">
+          <span class="emoji">🏃</span>
+          <h5>Subway Runner</h5>
+          <span class="tag">game: "subway-runner"</span>
+          <p>Single-player endless runner. Created with <code>matchType: "bot"</code> — there's no opponent, "bot" simply denotes a solo session in the shared contract.</p>
+          <div class="game-meta"><span class="badge b-brass">1 player</span><span class="badge b-azure">power-ups</span></div>
+        </div>
+        <h4>Result fields</h4>
+        <table><thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>score</code></td><td>number</td><td>Coins × active multiplier, plus a distance bonus.</td></tr>
+            <tr><td><code>distance</code></td><td>number</td><td>Metres run before the run ended.</td></tr>
+            <tr><td><code>coins</code></td><td>number</td><td>Total coins collected.</td></tr>
+          </tbody>
+        </table>
+        <h4>Power-ups</h4>
+        <div class="grid3">
+          <div class="card"><h5>🪙 Coin</h5><p>Instant +50 score.</p></div>
+          <div class="card"><h5>🧲 Magnet</h5><p>Auto-collects nearby coins for a duration.</p></div>
+          <div class="card"><h5>🛡 Shield</h5><p>Absorbs one collision.</p></div>
+          <div class="card"><h5>⏱ Slow motion</h5><p>Temporarily reduces obstacle speed.</p></div>
+          <div class="card"><h5>⬆ Jump boost</h5><p>Increases jump height for a duration.</p></div>
+          <div class="card"><h5>✕2 Score multiplier</h5><p>Multiplies coin value for a duration.</p></div>
+        </div>
+        <h4>Physics map variants</h4>
+        <p style="font-size:13px;">Six physics presets exist for tournament or seasonal variety — <code>standard</code>, <code>moon</code>, <code>heavy_gravity</code>, <code>underwater</code>, <code>space_station</code>, and <code>wind_tunnel</code> — each altering gravity, air resistance, and jump feel while reusing the same kinematics.</p>
+      </section>
+
+      <!-- ═══ LUDO ═══ -->
+      <section id="game-ludo">
+        <div class="game-card" style="--accent:var(--grey-dim);">
+          <span class="emoji">🎲</span>
+          <h5>Ludo <span class="badge b-grey">not yet released</span></h5>
+          <span class="tag">game: "ludo" — reserved</span>
+          <p>The engine, rules, and socket handlers exist and are functional, but <code>POST /v1/sessions</code> does not yet accept <code>ludo</code> as a valid game. Included here so integrators aren't surprised by the reserved type name.</p>
+          <div class="game-meta"><span class="badge b-brass">2–4 players</span></div>
+        </div>
+        <table><thead><tr><th>Rule</th><th>Value</th></tr></thead>
+          <tbody>
+            <tr><td>Tokens per player</td><td>4</td></tr>
+            <tr><td>Main path length</td><td>52 squares</td></tr>
+            <tr><td>Home straight</td><td>5 squares</td></tr>
+            <tr><td>Consecutive sixes allowed</td><td>3, then turn passes</td></tr>
+            <tr><td>Six grants extra roll</td><td>Yes</td></tr>
+            <tr><td>Capture grants extra roll</td><td>Yes</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- ═══ WEBHOOKS ═══ -->
+      <section id="webhooks">
+        <div class="eyebrow">Realtime & events</div>
+        <h2>Webhooks</h2>
+        <p>Signed HTTP callbacks to your <code>webhookUrl</code>. They fire for <code>live</code> sessions only — never for <code>test</code> or <code>training</code>. A session's full move-by-move history is available via the socket connection and the final <code>result</code>, not via webhook.</p>
+
+        <table>
+          <thead><tr><th>Event</th><th>Fires when</th></tr></thead>
+          <tbody>
+            <tr><td><code>session.created</code></td><td>A live session is created via the API.</td></tr>
+            <tr><td><code>session.started</code></td><td>All expected players have connected and the game begins.</td></tr>
+            <tr><td><code>player.joined</code></td><td>A player joins via <code>/sessions/join</code>, or a bot is added via <code>/sessions/:id/bots</code>.</td></tr>
+            <tr><td><code>match.started</code></td><td>A real game room is created — hosted, matchmaking, or private. Carries <code>matchId</code> (the room id) and every participant's <code>sessionId</code>, grouped by team — the way to know exactly which players actually started a given match, even when each player minted their own session (the normal shape for hosted matches).</td></tr>
+            <tr><td><code>match.cancelled</code></td><td>A pending session is cancelled via <code>/sessions/:id/cancel</code> before it became a match — e.g. a hosted pool never filled. Carries whatever <code>reason</code> you passed to that call.</td></tr>
+            <tr><td><code>player.left</code></td><td>A connected player disconnects mid-game. Carries <code>matchId</code>.</td></tr>
+            <tr><td><code>game.ended</code></td><td>The session reaches a terminal state, for any <a href="#games-overview">result reason</a>. Carries <code>matchId</code> and every participant's <code>sessionId</code>, alongside the full <code>result</code>.</td></tr>
+          </tbody>
+        </table>
+
+        <div class="callout callout-warn"><span class="ic">◆</span><div>Previous documentation listed <code>game.move</code>, <code>session.expired</code>, <code>chess.check</code>, <code>chess.promotion</code>, <code>chess.castle</code>, <code>chess.afk_warning</code>, <code>chess.afk_timeout</code>, <code>checkers.king</code>, <code>checkers.capture</code>, <code>connect4.threat</code>, and <code>tictactoe.fork</code>. None of these are dispatched anywhere in the current service — they've been removed from this reference.</div></div>
+
+        <h3>Delivery</h3>
+        <div class="code"><span class="code-label">headers</span><pre>Content-Type:              application/json
+X-BetaGamer-Event:         game.ended
+X-BetaGamer-Signature:     sha256=&lt;hmac-hex&gt;
+X-BetaGamer-Timestamp:     1735689600
+X-BetaGamer-Signature-V2:  sha256=&lt;hmac-hex&gt;
+X-BetaGamer-Delivery:      550e8400-e29b-41d4-a716-446655440000</pre></div>
+
+        <div class="code"><span class="code-label">payload envelope</span><pre>{
+  <span class="c-key">"event"</span>:      <span class="c-str">"game.ended"</span>,
+  <span class="c-key">"deliveryId"</span>: <span class="c-str">"550e8400-..."</span>,
+  <span class="c-key">"data"</span>: {
+    <span class="c-key">"sessionId"</span>: <span class="c-str">"a1b2c3d4-..."</span>,
+    <span class="c-key">"game"</span>: <span class="c-str">"chess"</span>,
+    <span class="c-key">"mode"</span>: <span class="c-str">"live"</span>,
+    <span class="c-key">"matchType"</span>: <span class="c-str">"hosted"</span>,
+    <span class="c-key">"players"</span>: [ <span class="c-com">/* SessionPlayer[] — the ONE session's own roster; for a hosted match where each player mints their own session, prefer "sessionIds" below to know every participant */</span> ]
+    <span class="c-com">// ...event-specific fields merged in, e.g. "matchId"/"sessionIds"/"result" for game.ended and match.started</span>
+  }
+}</pre></div>
+
+        <h3>Verifying signatures</h3>
+        <p>Two signature schemes are sent on every delivery, side by side. Verify whichever suits you — both are computed from the same secret.</p>
+        <p><strong>v1</strong> (<code>X-BetaGamer-Signature</code>) — an HMAC-SHA256 of the exact raw request body, no time bound. Kept unchanged for backward compatibility.</p>
+        <div class="code"><span class="code-label">node.js — v1</span><pre><span class="c-key">const</span> crypto = require(<span class="c-str">'crypto'</span>);
+
+<span class="c-key">function</span> verifyV1(rawBody, signatureHeader, secret) {
+  <span class="c-key">const</span> expected = <span class="c-str">'sha256='</span> + crypto
+    .createHmac(<span class="c-str">'sha256'</span>, secret)
+    .update(rawBody)
+    .digest(<span class="c-str">'hex'</span>);
+  <span class="c-key">return</span> crypto.timingSafeEqual(
+    Buffer.from(expected), Buffer.from(signatureHeader)
+  );
+}</pre></div>
+        <p><strong>v2</strong> (<code>X-BetaGamer-Signature-V2</code>, paired with <code>X-BetaGamer-Timestamp</code>) — an HMAC-SHA256 of <code>"&lt;timestamp&gt;.&lt;rawBody&gt;"</code>. Prefer this: it lets you reject a replayed request outside a time window (we recommend 5 minutes), which v1 alone cannot do.</p>
+        <div class="code"><span class="code-label">node.js — v2</span><pre><span class="c-key">function</span> verifyV2(rawBody, timestampHeader, signatureHeader, secret) {
+  <span class="c-key">const</span> age = Math.abs(Date.now() / 1000 - Number(timestampHeader));
+  <span class="c-key">if</span> (age &gt; 300) <span class="c-key">return</span> <span class="c-str">false</span>; <span class="c-com">// older than 5 minutes — reject</span>
+
+  <span class="c-key">const</span> expected = <span class="c-str">'sha256='</span> + crypto
+    .createHmac(<span class="c-str">'sha256'</span>, secret)
+    .update(`${timestampHeader}.${rawBody}`)
+    .digest(<span class="c-str">'hex'</span>);
+  <span class="c-key">return</span> crypto.timingSafeEqual(
+    Buffer.from(expected), Buffer.from(signatureHeader)
+  );
+}</pre></div>
+
+        <h3>Retries</h3>
+        <p>A non-2xx response, timeout, or network error is retried with capped exponential backoff, up to <strong><code>GAAS_WEBHOOK_MAX_ATTEMPTS</code></strong> attempts total (default 7, roughly 10 minutes end to end). Every attempt is recorded in your delivery log, even after retries are exhausted.</p>
+
+        <h3>Deliveries API — querying and replaying past events</h3>
+        <p>Every delivery (pending, delivered, or exhausted) is queryable and individually replayable — useful for reconciling anything your endpoint might have missed during an outage, which matters once real money (stakes, payouts) depends on these events actually being seen.</p>
+        <div class="code"><span class="code-label">GET /v1/webhooks/deliveries</span><pre><span class="c-com">// optional query params: sessionId, event, status ('pending'|'delivered'|'failed'), before (ISO cursor), limit (1-100, default 25)</span>
+<span class="c-key">GET</span> /v1/webhooks/deliveries?event=game.ended&amp;status=failed
+
+<span class="c-com">// → { "deliveries": [{ id, sessionId, game, event, payload, status, attempts, lastAttempt, createdAt }, ...] }</span></pre></div>
+        <div class="code"><span class="code-label">POST /v1/webhooks/deliveries/:id/redeliver</span><pre><span class="c-com">// Re-sends that delivery's exact stored payload, under the SAME deliveryId —</span>
+<span class="c-com">// key your own idempotency off deliveryId and a manual redeliver dedupes</span>
+<span class="c-com">// against the original attempt correctly, instead of double-crediting anything.</span>
+
+<span class="c-com">// → { "ok": true, "status": 200 }</span></pre></div>
+      </section>
+
+      <!-- ═══ ROOMS ═══ -->
+      <section id="rooms">
+        <div class="eyebrow">Realtime & events</div>
+        <h2>Spectator rooms</h2>
+        <div class="endpoint">
+          <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/v1/rooms?game=chess</code></div>
+          <p class="endpoint-desc">Lists <strong>your</strong> in-progress human-vs-human rooms that can be watched — useful for building a "watch live games" surface. It needs your API key (<code>Authorization: Bearer …</code>) and only ever returns matches that belong to your tenant; another tenant's rooms and players are never listed. Bot games and non-active rooms are excluded. Add <code>?game=</code> to narrow the list to one game.</p>
+          <div class="endpoint-body">
+            <div class="code"><span class="code-label">response — 200</span><pre>{
+  <span class="c-key">"rooms"</span>: [
+    {
+      <span class="c-key">"roomId"</span>: <span class="c-str">"r_88f2"</span>,
+      <span class="c-key">"game"</span>: <span class="c-str">"chess"</span>,
+      <span class="c-key">"players"</span>: [ { <span class="c-key">"id"</span>: <span class="c-str">"user_1"</span>, <span class="c-key">"username"</span>: <span class="c-str">"Alex"</span> }, <span class="c-com">/* … */</span> ],
+      <span class="c-key">"moveCount"</span>: <span class="c-num">14</span>
+    }
+  ]
+}</pre></div>
+            <p style="font-size:13px;">Only the games that can be spectated are listed: <code>chess</code>, <code>checkers</code>, <code>connect4</code>, <code>tictactoe</code>, <code>chkobe</code>, <code>ludo</code> and <code>archery</code>. Without a key the endpoint answers <span class="badge b-claret">401</span>.</p>
+          </div>
+        </div>
+
+        <div class="endpoint">
+          <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/v1/rooms/:roomId/spectate</code></div>
+          <p class="endpoint-desc">Mints a short-lived <strong>spectator token</strong> for one live room. Call it from your own backend when a viewer opens a stream, so your API key never reaches the browser. The token lets its holder watch the match over the game's socket, and nothing else.</p>
+          <div class="endpoint-body">
+            <div class="code"><span class="code-label">response — 200</span><pre>{
+  <span class="c-key">"roomId"</span>: <span class="c-str">"r_88f2"</span>,
+  <span class="c-key">"game"</span>: <span class="c-str">"chess"</span>,
+  <span class="c-key">"spectatorToken"</span>: <span class="c-str">"eyJhbGciOi…"</span>,
+  <span class="c-key">"expiresIn"</span>: <span class="c-num">300</span>
+}</pre></div>
+            <p style="font-size:13px;"><code>roomId</code> is the <code>roomId</code> from <code>GET /v1/rooms</code>, or the <code>matchId</code> on your <code>player.*</code> webhooks. <span class="badge b-brass">404</span> is returned for an unknown room, a finished room, a room with no hosted session, and a room that belongs to another tenant — deliberately indistinguishable. <span class="badge b-azure">400</span> means the room's game can't be spectated. Spectating works for <code>chess</code>, <code>checkers</code>, <code>connect4</code>, <code>tictactoe</code>, <code>chkobe</code>, <code>ludo</code> and <code>archery</code>.</p>
+            <h3>Watching over the socket</h3>
+            <div class="code"><span class="code-label">socket.io</span><pre><span class="c-com">// connect to the room's game namespace with the spectator token</span>
+<span class="c-key">const</span> socket = io(<span class="c-str">`${origin}/chess`</span>, { path: <span class="c-str">'/socket/io'</span>, auth: { token: spectatorToken } });
+
+socket.emit(<span class="c-str">'game:spectate'</span>, { roomId, username: <span class="c-str">'Sam'</span> });
+socket.on(<span class="c-str">'game:spectate:joined'</span>, s =&gt; <span class="c-com">/* roomId, players, currentTurn, moveHistory, spectatorCount, plus the game's own state (below) */</span>);
+socket.on(<span class="c-str">'game:move:made'</span>, m =&gt; <span class="c-com">/* every move, as the players see it */</span>);
+socket.on(<span class="c-str">'spectators:count'</span>, c =&gt; <span class="c-com">/* { roomId, count } — how many are watching; players get this too */</span>);
+socket.on(<span class="c-str">'game:over'</span>, r =&gt; <span class="c-com">/* the result */</span>);
+
+socket.emit(<span class="c-str">'game:spectate:leave'</span>, { roomId });   <span class="c-com">// stop watching; → game:spectate:left</span></pre></div>
+            <p style="font-size:13px;">A spectator socket is read-only: any event other than <code>game:spectate</code> and <code>game:spectate:leave</code> is dropped and answered with an <code>error</code>. A spectator is removed from the room when they leave or disconnect. The token is checked when the socket connects, so mint a fresh one if a viewer reconnects after it has expired.</p>
+            <p style="font-size:13px;">The game's own part of <code>game:spectate:joined</code>, so a viewer can draw the position straight away: <code>chess</code> — <code>fen</code>; <code>checkers</code>, <code>connect4</code>, <code>tictactoe</code> — <code>board</code>; <code>ludo</code> — <code>state</code> and <code>rules</code>; <code>archery</code> — <code>state</code>, <code>rules</code> and <code>totals</code>; <code>chkobe</code> — <code>publicState</code>, <code>rules</code> and <code>turnDirection</code>. A viewer never receives anything private: in <code>chkobe</code> every hand is hidden (only the number of cards shows).</p>
+            <p style="font-size:13px;">Each entry of <code>players</code> is <code>{ id, username, elo?, color?, groupId? }</code> — the same list players receive. Nothing that addresses a seat (socket ids) or describes an opponent beyond that is sent to anyone. <code>player:disconnected</code> says which player left: <code>{ playerId }</code>.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ ERRORS ═══ -->
+      <section id="errors">
+        <div class="eyebrow">Operations</div>
+        <h2>Errors</h2>
+        <p>Every error is JSON with a single <code>error</code> string, and a conventional HTTP status.</p>
+        <div class="code"><span class="code-label">shape</span><pre>{ <span class="c-key">"error"</span>: <span class="c-str">"Origin not allowed for this API key"</span> }</pre></div>
+
+        <table>
+          <thead><tr><th>Status</th><th>Meaning</th><th>Common causes</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge b-azure">400</span></td><td>Bad Request</td><td>Missing required field, invalid <code>game</code>, or invalid <code>matchType</code> for that game.</td></tr>
+            <tr><td><span class="badge b-claret">401</span></td><td>Unauthorized</td><td>Missing <code>Authorization</code> header, or an invalid/inactive API key.</td></tr>
+            <tr><td><span class="badge b-claret">403</span></td><td>Forbidden</td><td>Origin not in your allowlist, or a test key attempting to create a live session.</td></tr>
+            <tr><td><span class="badge b-brass">404</span></td><td>Not Found</td><td>Unknown session ID, expired/invalid room code, or bot ID.</td></tr>
+            <tr><td><span class="badge b-brass">409</span></td><td>Conflict</td><td>Session not pending, player already in session, or room already full.</td></tr>
+            <tr><td><span class="badge b-claret">429</span></td><td>Too Many Requests</td><td>Rate limit exceeded for your plan.</td></tr>
+            <tr><td><span class="badge b-claret">500</span></td><td>Internal Server Error</td><td>Unexpected server-side failure — contact support with the timestamp.</td></tr>
+          </tbody>
+        </table>
+
+        <h3>Common error messages</h3>
+        <div class="grid2">
+          <div class="card"><h5><code style="font-size:12px;">game is required</code></h5><p>The request body is missing <code>game</code>.</p></div>
+          <div class="card"><h5><code style="font-size:12px;">players[] required for live and test sessions</code></h5><p>Provide a <code>players</code> array unless <code>mode</code> is <code>training</code>.</p></div>
+          <div class="card"><h5><code style="font-size:12px;">subway-runner only supports matchType: bot</code></h5><p>Subway Runner is single-player.</p></div>
+          <div class="card"><h5><code style="font-size:12px;">Test API key cannot create live sessions</code></h5><p>Switch to your <code>bg_live_</code> key.</p></div>
+          <div class="card"><h5><code style="font-size:12px;">Session is not pending</code></h5><p>You tried to inject a bot into a session that's already active or ended.</p></div>
+          <div class="card"><h5><code style="font-size:12px;">No active bots available for this tenant</code></h5><p>Auto-pick found no registered bots for that game — register one first.</p></div>
+        </div>
+      </section>
+
+      <!-- ═══ RATE LIMITS ═══ -->
+      <section id="rate-limits">
+        <div class="eyebrow">Operations</div>
+        <h2>Rate limits & plans</h2>
+        <table>
+          <thead><tr><th>Plan</th><th>Sessions / month</th><th>Requests / min</th><th>Webhook retries</th></tr></thead>
+          <tbody>
+            <tr><td>Starter</td><td>1,000</td><td>60</td><td>3</td></tr>
+            <tr><td>Growth</td><td>10,000</td><td>300</td><td>3</td></tr>
+            <tr><td>Pro</td><td>100,000</td><td>600</td><td>5</td></tr>
+            <tr><td>Enterprise</td><td>Unlimited</td><td>Custom</td><td>Custom</td></tr>
+          </tbody>
+        </table>
+        <div class="code"><span class="code-label">rate-limit headers</span><pre>X-RateLimit-Limit:     300
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset:     1780000060
+Retry-After:           42</pre></div>
+        <p><code>Retry-After</code> is in seconds. If you're consistently hitting it, that's a signal to move up a plan rather than to poll harder.</p>
+      </section>
+
+      <!-- ═══ ACCOUNTS ═══ -->
+      <section id="accounts">
+        <div class="eyebrow">Operations</div>
+        <h2>Dashboard accounts</h2>
+        <p>Separate from your API keys, each tenant also has an email/password login for the web dashboard, used to manage bots, webhooks, integrity credentials, and billing.</p>
+        <div class="grid3">
+          <div class="card"><h5>POST /api/auth/register</h5><p>Creates a tenant + dashboard login and sends an email verification link. The account can't sign in until verified.</p></div>
+          <div class="card"><h5>POST /api/auth/login</h5><p>Signs in with email + password; sets an HTTP-only session cookie. Unverified accounts are rejected with <code>403</code>.</p></div>
+          <div class="card"><h5>POST /api/auth/logout</h5><p>Clears the dashboard session cookie.</p></div>
+        </div>
+        <p style="font-size:13px; color:var(--grey-dim);">This is distinct from the <code>Authorization: Bearer</code> flow used everywhere else in this reference — dashboard auth is cookie-based and scoped to the web UI only, never to the <code>/v1</code> API surface.</p>
+      </section>
+
+      <footer class="docfoot">
+        <p>Beta Gamer API Reference — regenerated from the current codebase. Superseded events, unshipped games, and stale examples from the previous edition have been removed rather than carried forward.</p>
+      </footer>
+
+    </div>
+  </main>
+</div>
+
+<script>
+  // active nav highlighting on scroll
+  const links = Array.from(document.querySelectorAll('.nav-link'));
+  const sections = links.map(l => document.querySelector(l.getAttribute('href'))).filter(Boolean);
+  function onScroll(){
+    let idx = 0;
+    const y = window.scrollY + 140;
+    sections.forEach((s, i) => { if (s && s.offsetTop <= y) idx = i; });
+    links.forEach(l => l.classList.remove('active'));
+    if (links[idx]) links[idx].classList.add('active');
+  }
+  document.addEventListener('scroll', onScroll, { passive:true });
+  onScroll();
+</script>
+
+</body>
+</html>

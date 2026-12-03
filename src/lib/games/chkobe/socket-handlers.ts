@@ -1,0 +1,570 @@
+import { Server as SocketIOServer, Socket } from 'socket.io';
+import { attachSessionAuth, requireSession, requireOwnPlayerId } from '@/lib/socket/session-auth';
+import { v4 as uuidv4 } from 'uuid';
+import { gameStateManager, registerDisconnectForfeitHook, Player, BaseGameData, registerGameDataRevive } from '@/lib/game-engine-multi/GameStateManager';
+import { GroupMatchmaker } from '@/lib/game-engine-multi/GroupMatchmakerV2';
+import { buildMatchPayload, groupsFromPlayers } from '../shared/multi/group-utils';
+import { createGameRoom } from '../shared/multi/room-factory';
+import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
+import { publicPlayers } from '../shared/multi/seat-guards';
+import { startAfkTimer, clearAfkTimer } from '../shared/multi/afk-timers';
+import { safeMarkSessionEnded } from '../shared/lifecycle';
+import { getMatchConfig } from '../shared/game-configs';
+import socketEventbus from '@/lib/socket/eventbus';
+import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPayload, HostedCreateTicketPayload, HostedAddPlayerPayload, HostedPromoteTicketPayload } from '@/lib/socket/eventbus';
+import type { GameType, MatchGroup } from '../../gaas/types';
+import { ChkobeEngine, ChkobeGameState, Suit } from './ChkobeEngine';
+import { CHKOBE_RULES } from './rules';
+import type { BotBiasMap } from '../shared/bot-bias';
+
+const GAME: GameType = 'chkobe';
+const AFK_WARN_EVENT = 'chkobe:afk_warning';
+const AFK_MS = 120_000;
+const AFK_WARN_MS = 90_000;
+const DEFAULT_ELO = 1200;
+
+interface ChkobeGameData extends BaseGameData {
+  engine: ChkobeEngine;
+  gameState: ChkobeGameState;
+  sessionId?: string;
+  afkTimeoutEnabled: boolean;
+  // track who played second-to-last card without declaring check
+  pendingCheckPenalty: string | null;
+  /** Resolved once per room by resolveBotBias — see ludo/socket-handlers.ts's identical field for why it's persisted here rather than re-derived from sockets. */
+  botBias: BotBiasMap;
+}
+
+// Rebuilds a live ChkobeEngine after a Redis rehydrate — see the
+// "Rehydration revive registry" section in GameStateManager.ts for why
+// this exists and why it's registered here at module scope, not inside
+// initializeChkobeHandlers (must run before rehydrateGameState(), and
+// server.ts imports this module before calling that).
+//
+// Uses gd.gameState (the already-synced plain mirror this file keeps up
+// to date after every mutation — see the `freshGd.gameState =
+// freshGd.engine.getState()` calls below) rather than reaching into the
+// dead engine's own internal `state` field. Same data either way, but
+// gameState is the field this file's own logic already treats as the
+// source of truth.
+registerGameDataRevive(GAME, (gameData, room) => {
+  const gd = gameData as ChkobeGameData;
+  const dead: any = gd.engine;
+  if (!dead || typeof dead.getState === 'function') return;
+  // botBias comes from gd itself (persisted at startGame time) — sockets
+  // aren't necessarily connected yet at rehydrate time.
+  const engine = new ChkobeEngine(dead.rules, room.players.map(p => p.id), dead.groups, gd.botBias);
+  engine.loadState(gd.gameState);
+  gd.engine = engine;
+});
+
+function generateRoomCode(): string {
+  return Math.random().toString(36).substring(2, 8).toUpperCase();
+}
+
+/**
+ * Per-player bot difficulty/elo for this room, straight from each socket's
+ * own verified session (see session-auth.ts's botSecret check) — mirrors
+ * ludo/socket-handlers.ts's identical helper. {} when no bot is present,
+ * meaning every voluntary draw stays a plain top-of-deck pop.
+ */
+function resolveBotBias(sockets: (Socket | null | undefined)[]): BotBiasMap {
+  const bias: BotBiasMap = {};
+  for (const s of sockets) {
+    if (!s) continue;
+    const session = requireSession(s);
+    if (session?.isBot) bias[session.playerId] = { difficulty: session.difficulty, elo: session.elo };
+  }
+  return bias;
+}
+
+export const initializeChkobeHandlers = (io: SocketIOServer) => {
+  const ns = io.of(`/${GAME}`);
+  attachSessionAuth(ns); // reject handshake before any game:* event can fire
+
+  const emitGameOver = (roomId: string, winner: string | undefined, reason: string) => {
+    clearAfkTimer(roomId);
+    gameStateManager.endGame(roomId, winner);
+    const room = gameStateManager.getRoom(roomId);
+    const gd = room?.gameData as ChkobeGameData | undefined;
+    ns.to(roomId).emit('game:over', {
+      winner,
+      winners: gd?.gameState.winners ?? [],
+      reason,
+    });
+    safeMarkSessionEnded(roomId, GAME, winner, reason);
+  };
+
+  // A player who disconnects gets 60s to come back (the room is paused meanwhile). If they don't, GameStateManager ends
+  // the game and reports the result to the tenant itself (settling any stake) — but it has no way to reach a live socket.
+  // This is the piece that was missing everywhere except pool: telling the surviving player(s) their opponent is gone, so
+  // they (or a bot in their seat) aren't left sitting on a room that GameStateManager deletes five seconds later. Deliberately
+  // NOT calling emitGameOver/endGame/safeMarkSessionEnded here — GameStateManager already did all three before this fires;
+  // this only clears the timer and broadcasts.
+  registerDisconnectForfeitHook(GAME, (roomId, winner) => {
+    clearAfkTimer(roomId);
+    // A single-winner array, not the full engine result: the engine's own win-check never ran for a forfeit, so
+    // "winners" here is exactly what's known to be true (the survivor), not a guess at anything richer.
+    ns.to(roomId).emit('game:over', { winner, winners: winner ? [winner] : [], reason: 'disconnect' });
+  });
+
+  const onAfkForfeit = (roomId: string, loserId: string) => {
+    const room = gameStateManager.getRoom(roomId);
+    if (!room) return;
+
+    // With only 2 players left, end the game
+    const activePlayers = room.players.filter(p => p.id !== loserId);
+    if (activePlayers.length <= 1) {
+      emitGameOver(roomId, activePlayers[0]?.id, 'afk_timeout');
+      return;
+    }
+
+    // 🐛 gameStateManager.handlePlayerQuit only touches room-level
+    // bookkeeping (room.players/room.currentTurn) — ChkobeEngine keeps
+    // its OWN internal players/currentTurn/pendingPickup that every
+    // play/draw actually reads from. Without also calling removePlayer
+    // here, the engine keeps the AFK'd player (and their hand) in
+    // rotation forever, so the next real player's moves get rejected as
+    // "Not your turn" and they'd get wrongly AFK'd too.
+    const gd = room.gameData as ChkobeGameData;
+    gd.engine.removePlayer(loserId);
+    gd.gameState = gd.engine.getState();
+    gameStateManager.handlePlayerQuit(loserId);
+    gameStateManager.setTurn(roomId, gd.gameState.currentTurn);
+
+    ns.to(roomId).emit('chkobe:player_forfeited', {
+      playerId: loserId, reason: 'afk_timeout', publicState: gd.engine.getPublicState(),
+    });
+
+    // Restart AFK timer for next player — nothing else will, since no
+    // move event fired to trigger the usual restart.
+    const freshRoom = gameStateManager.getRoom(roomId);
+    if (freshRoom && freshRoom.state === 'playing' && gd.afkTimeoutEnabled) {
+      startAfkTimer(roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS });
+    }
+  };
+
+  const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups, matchGroups }: {
+    players: Player[]; sockets: (Socket | null)[]; sessionId?: string; afkTimeoutEnabled: boolean; groups?: string[][]; matchGroups?: MatchGroup[];
+  }) => {
+    const resolvedGroups = groups ?? groupsFromPlayers(players);
+    const botBias = resolveBotBias(sockets);
+    const engine = new ChkobeEngine(CHKOBE_RULES, players.map(p => p.id), resolvedGroups, botBias);
+    const gameState = engine.getState();
+
+    const { room } = createGameRoom({
+      game: GAME,
+      players,
+      sockets,
+      groups: resolvedGroups,
+      namespace: ns,
+      sessionId,
+      initialGameData: { engine, gameState, sessionId, afkTimeoutEnabled, pendingCheckPenalty: null, botBias },
+      afk: afkTimeoutEnabled ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS } } : undefined,
+      matchGroups,
+    });
+
+    sockets.forEach((s, i) => {
+      s?.emit('game:started', {
+        roomId: room.id,
+        players: publicPlayers(room.players),
+        hand: gameState.players[i].hand,
+        publicState: engine.getPublicState(players[i].id),
+        rules: CHKOBE_RULES,
+        turnDirection: CHKOBE_RULES.turnDirection,
+      });
+    });
+  };
+
+  // ── Matchmaker ───────────────────────────────────────────────────────────
+  // ✅ Upgraded from GroupMatchmaker to GroupMatchmakerV2 — the old class
+  // has no ticket-lifecycle methods at all (createHostedTicket/
+  // addPlayerToHostedTicket/promoteHostedTicket, confirmed absent by
+  // direct grep before this change, not assumed) — required for the
+  // hosted:*_request bridge below to have anything to call.
+  const matchmaker = new GroupMatchmaker(
+    (_game: string, matchGroups: MatchGroup[], _config: any) => {
+      const { players, sockets, groups } = buildMatchPayload(matchGroups, ns);
+      // 🐛 Real gap fixed here: the previous version never extracted
+      // sessionId at all, so hosted chkobe matches never got session-
+      // lifecycle tracking (activateSession/markSessionEnded silently
+      // no-op on undefined sessionId — not a crash, just missing
+      // bookkeeping). Matches checkers'/ludo's exact extraction.
+      const sessionId = matchGroups[0]?.players[0]?.sessionId ?? matchGroups[1]?.players[0]?.sessionId;
+      startGame({ players, sockets, groups, sessionId, afkTimeoutEnabled: true, matchGroups });
+    },
+    ns,
+  );
+
+  /**
+   * 🌐 REST → live-process bridge for the full hosted ticket lifecycle —
+   * mirrors checkers'/ludo's own inline copy exactly. Chkobe genuinely
+   * had NONE of these six before this change (confirmed by direct grep:
+   * checkers/tictactoe/connect4/ludo each had exactly 6
+   * socketEventbus.subscribe('hosted:...) registrations; chkobe had 0)
+   * — this is what makes katik-server's ticket-based hosted matchmaking
+   * (createHostedTicket → addPlayerToTicket → promoteTicket →
+   * startHostedMatch) actually reach chkobe's live process at all.
+   * Subscribed once here, at module-load time, not per-connection.
+   */
+  socketEventbus.subscribe('hosted:submit_group_request', ({ game, tenantId, config, playerIds, callback }: HostedSubmitGroupPayload) => {
+    if (game !== GAME) return;
+    const players = playerIds
+      .map((pid) => {
+        const conn = matchmaker.getConnectedPlayer(pid);
+        return conn ? { playerId: pid, socketId: conn.socketId, username: conn.username, rating: 1, sessionId: conn.sessionId } : null;
+      })
+      .filter((p): p is NonNullable<typeof p> => p !== null);
+
+    if (players.length < config.groupMinSize) { callback(null); return; }
+
+    const group: MatchGroup = { id: uuidv4(), players, rating: 1, createdAt: Date.now() };
+    matchmaker.submitGroup(GAME, tenantId, group, config);
+    callback({ groupId: group.id, playerCount: players.length });
+  });
+
+  socketEventbus.subscribe('hosted:start_match_request', ({ game, tenantId, config, groupIds, callback }: HostedStartMatchPayload) => {
+    if (game !== GAME) return;
+    const pool = matchmaker.getPool(GAME, tenantId, config);
+    const groups = pool.filter((g) => groupIds.includes(g.id));
+    if (groups.length < config.minGroups) { callback(null); return; }
+    matchmaker.startMatch(GAME, tenantId, groups, config);
+    callback({ groupCount: groups.length });
+  });
+
+  socketEventbus.subscribe('hosted:get_pool_request', ({ game, tenantId, config, callback }: HostedGetPoolPayload) => {
+    if (game !== GAME) return;
+    callback(matchmaker.getPool(GAME, tenantId, config));
+  });
+
+  socketEventbus.subscribe('hosted:create_ticket_request', ({ game, tenantId, config, callback }: HostedCreateTicketPayload) => {
+    if (game !== GAME) return;
+    callback({ ticketId: matchmaker.createHostedTicket(GAME, tenantId, config) });
+  });
+
+  socketEventbus.subscribe('hosted:add_player_request', ({ game, tenantId, config, ticketId, playerId, callback }: HostedAddPlayerPayload) => {
+    if (game !== GAME) return;
+    callback(matchmaker.addPlayerToHostedTicket(GAME, tenantId, ticketId, playerId, config));
+  });
+
+  socketEventbus.subscribe('hosted:promote_ticket_request', ({ game, tenantId, config, ticketId, callback }: HostedPromoteTicketPayload) => {
+    if (game !== GAME) return;
+    callback(matchmaker.promoteHostedTicket(GAME, tenantId, ticketId, config));
+  });
+
+  ns.on('connection', (socket: Socket) => {
+    console.log(`[${GAME}] connect ${socket.id}`);
+
+    /**
+     * 🔌 Registers this connection the instant it authenticates — same
+     * registry + reasoning as checkers'/fight-arena's own copy. Chkobe
+     * previously got this for free via registerMatchmakingHandlers;
+     * needs its own copy now that it's off that shared function (see
+     * the module-level comment on why: that function's internal
+     * ensureHostedBridge calls the OLD 2-arg getPool signature, which
+     * doesn't compile against GroupMatchmakerV2's required 3-arg one —
+     * upgrading the matchmaker class while still calling the shared
+     * function would have broken it, not fixed it).
+     */
+    const connSession = requireSession(socket);
+    if (connSession?.playerId) {
+      matchmaker.registerConnection(connSession.playerId, socket.id, connSession.playerId, connSession.sessionId);
+      import('../../gaas/service').then(({ updatePlayerConnectionInfo }) =>
+        updatePlayerConnectionInfo(connSession.sessionId, GAME, connSession.playerId, {
+          socketId: socket.id, connectedAt: Date.now(),
+        })
+      ).catch(() => {});
+      socket.on('disconnect', () => {
+        matchmaker.unregisterConnection(connSession.playerId);
+        import('../../gaas/service').then(({ updatePlayerConnectionInfo }) =>
+          updatePlayerConnectionInfo(connSession.sessionId, GAME, connSession.playerId, {
+            disconnectedAt: Date.now(),
+          })
+        ).catch(() => {});
+      });
+    }
+
+    // ── Matchmaking: join queue ──────────────────────────────────────────
+    socket.on('matchmaking:join', async (data: {
+      username: string; playerId?: string; elo?: number; sessionId?: string;
+    }) => {
+      if (data.playerId && !requireOwnPlayerId(socket, data.playerId)) return;
+      const playerId = data.playerId || uuidv4();
+      let tenantId = '__no_session__';
+      if (data.sessionId) {
+        try {
+          const { getSessionById } = await import('../../gaas/service');
+          const session = await getSessionById(data.sessionId, GAME);
+          if (session?.tenantId) tenantId = session.tenantId;
+        } catch {}
+      }
+      matchmaker.joinQueue(GAME, tenantId, {
+        playerId, socketId: socket.id, username: data.username, rating: 1, sessionId: data.sessionId,
+      }, getMatchConfig(GAME));
+    });
+
+    socket.on('matchmaking:leave', (data: { playerId: string }) => {
+      matchmaker.leaveQueueBySocketId(GAME, socket.id);
+    });
+
+    // ── Private room: host creates ─────────────────────────────────────────
+    socket.on('private:create', async (data: { username: string; playerId?: string; elo?: number; sessionId?: string }) => {
+      const config = getMatchConfig(GAME);
+      let tenantId: string | undefined;
+      let mode: 'live' | 'test' | 'training' | undefined;
+      if (data.sessionId) {
+        try {
+          const { getSessionById } = await import('../../gaas/service');
+          const session = await getSessionById(data.sessionId, GAME);
+          if (session) { tenantId = session.tenantId; mode = session.mode; }
+        } catch {}
+      }
+      if (data.playerId && !requireOwnPlayerId(socket, data.playerId)) return;
+      const playerId = data.playerId || uuidv4();
+      const player: Player = { id: playerId, socketId: socket.id, username: data.username, elo: data.elo ?? DEFAULT_ELO };
+      const roomCode = generateRoomCode();
+      const totalPlayers = config.groupMaxSize * config.maxGroups;
+      const room = gameStateManager.createPrivateRoom(GAME, totalPlayers, player, roomCode, tenantId, mode);
+      socket.join(room.id);
+      socket.emit('private:created', { roomId: room.id, roomCode, playerId });
+      if (data.sessionId) gameStateManager.updateGameState(room.id, { sessionId: data.sessionId });
+    });
+
+    // ── Private room: guest(s) join by code ─────────────────────────────────
+    // Total player threshold is groupMaxSize * maxGroups, NOT just
+    // maxGroups — chkobe's own config allows up to 2 players PER team
+    // (groupMaxSize:2), unlike ludo where groupMaxSize is always 1 (so
+    // maxGroups alone happens to equal the total player count there,
+    // but that's a ludo-specific coincidence, not something safe to
+    // copy verbatim here).
+    socket.on('private:join', async (data: { username: string; playerId?: string; elo?: number; roomCode: string; sessionId?: string; afkTimeoutEnabled?: boolean }) => {
+      const config = getMatchConfig(GAME);
+      const totalPlayers = config.groupMaxSize * config.maxGroups;
+      let joinerTenantId: string | undefined;
+      let joinerMode: 'live' | 'test' | 'training' | undefined;
+      if (data.sessionId) {
+        try {
+          const { getSessionById } = await import('../../gaas/service');
+          const session = await getSessionById(data.sessionId, GAME);
+          if (session) { joinerTenantId = session.tenantId; joinerMode = session.mode; }
+        } catch {}
+      }
+
+      const room = gameStateManager.getRoomByCode(data.roomCode, joinerTenantId);
+      if (!room) { socket.emit('error', { message: 'Room not found', code: 'ROOM_NOT_FOUND' }); return; }
+      if (room.gameType !== GAME) { socket.emit('error', { message: 'Wrong game', code: 'WRONG_GAME' }); return; }
+      if (room.state !== 'waiting') { socket.emit('error', { message: 'Room already started', code: 'ROOM_STARTED' }); return; }
+      if (room.players.length >= totalPlayers) { socket.emit('error', { message: 'Room is full', code: 'ROOM_FULL' }); return; }
+
+      if (room.tenantId && joinerTenantId && room.mode) {
+        if (room.mode !== joinerMode) {
+          socket.emit('error', { message: 'Session mode mismatch', code: 'MODE_MISMATCH' }); return;
+        }
+        if (room.mode !== 'training' && room.tenantId !== joinerTenantId) {
+          socket.emit('error', { message: 'Room belongs to a different tenant', code: 'TENANT_MISMATCH' }); return;
+        }
+      }
+
+      if (data.playerId && !requireOwnPlayerId(socket, data.playerId)) return;
+      const playerId = data.playerId || uuidv4();
+      const player: Player = { id: playerId, socketId: socket.id, username: data.username, elo: data.elo ?? DEFAULT_ELO };
+      gameStateManager.addPlayerToRoom(room.id, player);
+      socket.join(room.id);
+
+      ns.to(room.id).emit('private:player_joined', { playerId, username: data.username, playerCount: room.players.length });
+
+      if (room.players.length === totalPlayers) {
+        const sockets = room.players.map(p => (p.socketId === socket.id ? socket : ns.sockets.get(p.socketId)) ?? null);
+        startGame({ players: room.players, sockets, sessionId: data.sessionId, afkTimeoutEnabled: data.afkTimeoutEnabled !== false });
+      }
+    });
+
+    // ── Hosted room: host creates ────────────────────────────────────────
+    socket.on('hosted:create', async (data: { username: string; playerId?: string; elo?: number; sessionId?: string }) => {
+      const config = getMatchConfig(GAME);
+      let tenantId: string | undefined;
+      let mode: 'live' | 'test' | 'training' | undefined;
+      let roomCode = generateRoomCode();
+      if (data.sessionId) {
+        try {
+          const { getSessionById } = await import('../../gaas/service');
+          const session = await getSessionById(data.sessionId, GAME);
+          if (session) { tenantId = session.tenantId; mode = session.mode; }
+          if (session?.roomCode) roomCode = session.roomCode;
+        } catch {}
+      }
+      if (data.playerId && !requireOwnPlayerId(socket, data.playerId)) return;
+      const playerId = data.playerId || uuidv4();
+      const player: Player = { id: playerId, socketId: socket.id, username: data.username, elo: data.elo ?? DEFAULT_ELO };
+      const totalPlayers = config.groupMaxSize * config.maxGroups;
+      const room = gameStateManager.createPrivateRoom(GAME, totalPlayers, player, roomCode, tenantId, mode, 'hosted');
+      socket.join(room.id);
+      socket.emit('private:created', { roomId: room.id, roomCode, playerId });
+      if (data.sessionId) gameStateManager.updateGameState(room.id, { sessionId: data.sessionId });
+    });
+
+    /**
+     * 🏢 hosted:submit_group / hosted:start_match — direct-socket
+     * versions, for a tenant connected via its own socket rather than
+     * REST. Mirrors checkers'/fight-arena's own inline copies exactly.
+     */
+    socket.on('hosted:submit_group', (data: { playerIds: string[] }) => {
+      const session = requireSession(socket);
+      const config = session?.matchConfig ?? getMatchConfig(GAME);
+      const tenantId = session?.tenantId ?? '__no_session__';
+
+      const players = data.playerIds
+        .map((pid) => {
+          const conn = matchmaker.getConnectedPlayer(pid);
+          return conn ? { playerId: pid, socketId: conn.socketId, username: conn.username, rating: 1, sessionId: conn.sessionId } : null;
+        })
+        .filter((p): p is NonNullable<typeof p> => p !== null);
+
+      if (players.length < config.groupMinSize) {
+        socket.emit('error', { message: 'Not enough valid players for group', code: 'INVALID_GROUP' });
+        return;
+      }
+
+      const group: MatchGroup = { id: uuidv4(), players, rating: 1, createdAt: Date.now() };
+      matchmaker.submitGroup(GAME, tenantId, group, config);
+      socket.emit('hosted:group_submitted', { groupId: group.id, playerCount: players.length });
+    });
+
+    socket.on('hosted:start_match', (data: { groupIds: string[] }) => {
+      const session = requireSession(socket);
+      const config = session?.matchConfig ?? getMatchConfig(GAME);
+      const tenantId = session?.tenantId ?? '__no_session__';
+
+      const pool = matchmaker.getPool(GAME, tenantId, config);
+      const groups = pool.filter(g => data.groupIds.includes(g.id));
+      if (groups.length < config.minGroups) {
+        socket.emit('error', { message: 'Not enough groups to start match', code: 'NOT_ENOUGH_GROUPS' });
+        return;
+      }
+      matchmaker.startMatch(GAME, tenantId, groups, config);
+      socket.emit('hosted:match_started', { groupCount: groups.length });
+    });
+
+    // ── Play a card ────────────────────────────────────────────────────────
+    socket.on('chkobe:play', (data: {
+      roomId: string; playerId: string; cardId: string; declaredSuit?: Suit; declareCheck?: boolean;
+    }) => {
+      const room = gameStateManager.getRoom(data.roomId);
+      if (!room || room.state !== 'playing') { socket.emit('error', { message: 'Game not in progress' }); return; }
+
+      const gd = room.gameData as ChkobeGameData;
+      if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
+      const player = gd.gameState.players.find(p => p.id === data.playerId);
+      if (!player) { socket.emit('error', { message: 'Player not found' }); return; }
+
+      // Apply pending check penalty before the move if applicable
+      if (gd.pendingCheckPenalty === data.playerId) {
+        gd.engine.applyCheckPenalty(data.playerId);
+        gd.pendingCheckPenalty = null;
+        ns.to(data.roomId).emit('chkobe:check_penalty', { playerId: data.playerId });
+      }
+
+      const wasSecondToLast = player.hand.length === 2;
+
+      const err = gd.engine.playCard(data.playerId, data.cardId, data.declaredSuit);
+      if (err) { socket.emit('error', { message: err }); return; }
+
+      gd.gameState = gd.engine.getState();
+      gameStateManager.updateGameState(data.roomId, gd, { type: 'play', cardId: data.cardId, playerId: data.playerId });
+      // 🐛 room.currentTurn otherwise never moves off its initial 0 for
+      // this game (nothing else here calls switchTurn/setTurn) — and
+      // afk-timers.ts picks its target via room.players[room.currentTurn],
+      // so without this every AFK timer past the first turn would watch
+      // whoever's in seat 0 instead of whoever's turn it actually is.
+      gameStateManager.setTurn(data.roomId, gd.gameState.currentTurn);
+
+      // Check penalty: played second-to-last without declaring check
+      if (wasSecondToLast && CHKOBE_RULES.checkRequired) {
+        if (data.declareCheck) {
+          gd.engine.declareCheck(data.playerId);
+          ns.to(data.roomId).emit('chkobe:check_declared', { playerId: data.playerId });
+        } else {
+          gd.pendingCheckPenalty = data.playerId;
+        }
+      }
+
+      const updated = gameStateManager.getRoom(data.roomId);
+      ns.to(data.roomId).emit('chkobe:move', {
+        playerId: data.playerId,
+        cardId: data.cardId,
+        publicState: gd.engine.getPublicState(),
+        currentTurn: updated?.currentTurn,
+      });
+
+      // Send each player their updated hand privately. Looked up by
+      // player ID, not by parallel array index — gd.gameState.players
+      // (the engine's own array) and room.players can differ in length
+      // once an AFK player has been removed from one but not aligned
+      // 1:1 with the other, which previously sent hands to the wrong
+      // sockets entirely.
+      gd.gameState.players.forEach(p => {
+        const roomPlayer = room.players.find(rp => rp.id === p.id);
+        const s = roomPlayer ? ns.sockets.get(roomPlayer.socketId) : null;
+        s?.emit('chkobe:hand_update', { hand: p.hand });
+      });
+
+      if (gd.gameState.gameOver) {
+        emitGameOver(data.roomId, gd.gameState.winners[0], 'victory');
+        return;
+      }
+
+      clearAfkTimer(data.roomId);
+      if (gd.afkTimeoutEnabled) {
+        startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS });
+      }
+    });
+
+    // ── Draw card(s) ───────────────────────────────────────────────────────
+    socket.on('chkobe:draw', (data: { roomId: string; playerId: string }) => {
+      const room = gameStateManager.getRoom(data.roomId);
+      if (!room || room.state !== 'playing') { socket.emit('error', { message: 'Game not in progress' }); return; }
+
+      const gd = room.gameData as ChkobeGameData;
+      if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
+      const result = gd.engine.drawCards(data.playerId);
+      if (typeof result === 'string') { socket.emit('error', { message: result }); return; }
+
+      gd.gameState = gd.engine.getState();
+      gameStateManager.updateGameState(data.roomId, gd, { type: 'draw', playerId: data.playerId });
+      gameStateManager.setTurn(data.roomId, gd.gameState.currentTurn); // see chkobe:play for why
+
+      const updated = gameStateManager.getRoom(data.roomId);
+      ns.to(data.roomId).emit('chkobe:drew', {
+        playerId: data.playerId,
+        count: result.drawn.length,
+        publicState: gd.engine.getPublicState(),
+        currentTurn: updated?.currentTurn,
+      });
+      // Send drawn cards only to the drawing player
+      socket.emit('chkobe:hand_update', { hand: gd.gameState.players.find(p => p.id === data.playerId)?.hand });
+
+      clearAfkTimer(data.roomId);
+      if (gd.afkTimeoutEnabled) {
+        startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS });
+      }
+    });
+
+    registerBaseHandlers(socket, ns, GAME, emitGameOver, (_s, room) => {
+      const gd = room.gameData as ChkobeGameData;
+      const playerId = gameStateManager.getRoomBySocketId(_s.id)?.players.find(p => p.socketId === _s.id)?.id;
+      // publicState/rules/turnDirection mirror game:started, so a client that
+      // dropped and came back can rebuild the table from this alone.
+      return {
+        hand: gd.gameState.players.find(p => p.id === playerId)?.hand ?? [],
+        publicState: gd.engine.getPublicState(playerId),
+        rules: CHKOBE_RULES,
+        turnDirection: CHKOBE_RULES.turnDirection,
+      };
+    }, (socketId) => matchmaker.leaveQueueBySocketId(GAME, socketId), (room) => {
+      // getPublicState() with no player id shows every hand as hidden (only a hand count), so a viewer sees the table
+      // exactly as an opponent would — never anyone's cards.
+      const gd = room.gameData as ChkobeGameData;
+      return { publicState: gd.engine.getPublicState(), rules: CHKOBE_RULES, turnDirection: CHKOBE_RULES.turnDirection };
+    });
+  });
+
+};
