@@ -1,3 +1,5 @@
+// FROZEN COPY of the pre-package TicTacToeEngine, kept only so test/tictactoe-move.test.ts can prove the
+// package-based move logic plays exactly like the old engine. Delete both once the package has shipped a few releases.
 export type Player = 'X' | 'O';
 export type Cell = Player | null;
 export type Board = Cell[];

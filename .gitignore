@@ -74,3 +74,6 @@ src.zip
 /public/pool_default
 /fix
 package-lock.json
+
+
+/packages/*/node_modules

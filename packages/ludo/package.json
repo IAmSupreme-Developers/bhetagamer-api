@@ -1,0 +1,41 @@
+{
+  "name": "@beta-gamer/ludo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ludo rules, board topology and reference layout for beta-gamer. Rules only: dice are an input.",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+      "require": { "types": "./dist/index.d.cts", "default": "./dist/index.cjs" }
+    },
+    "./vectors": "./vectors/ludo.json",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "vectors", "README.md", "LICENSE"],
+  "publishConfig": { "access": "public" },
+  "scripts": {
+    "gen:version": "tsx scripts/gen-version.ts",
+    "gen:layout": "tsx scripts/gen-layout.ts",
+    "gen:readme": "tsx scripts/gen-readme.ts",
+    "check:hermes": "node scripts/check-hermes.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "test:diff:full": "cross-env LUDO_DIFF_GAMES=2000 tsx --test test/differential.test.ts",
+    "record:vectors": "tsx scripts/record-vectors.ts",
+    "build": "npm run gen:version && tsup",
+    "verify": "npm run typecheck && npm test && npm run check:hermes && npm run build",
+    "prepublishOnly": "npm run verify"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "cross-env": "^7.0.3",
+    "tsup": "^8.0.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5"
+  }
+}

@@ -1,0 +1,9113 @@
+{
+ "game": "tictactoe",
+ "rulesVersion": "0.1.0",
+ "vectors": [
+  {
+   "name": "first move center",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "first move corner",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "O replies after X",
+   "state": {
+    "board": [
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      null,
+      null,
+      "O",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "occupied cell",
+   "state": {
+    "board": [
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": false,
+    "reason": "occupied"
+   }
+  },
+  {
+   "name": "bad cell -1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": -1
+   },
+   "expect": {
+    "ok": false,
+    "reason": "bad_cell"
+   }
+  },
+  {
+   "name": "bad cell 9",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 9
+   },
+   "expect": {
+    "ok": false,
+    "reason": "bad_cell"
+   }
+  },
+  {
+   "name": "bad cell 1.5",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 1.5
+   },
+   "expect": {
+    "ok": false,
+    "reason": "bad_cell"
+   }
+  },
+  {
+   "name": "bad cell NaN",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": null
+   },
+   "expect": {
+    "ok": false,
+    "reason": "bad_cell"
+   }
+  },
+  {
+   "name": "bad cell 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": "3"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "bad_cell"
+   }
+  },
+  {
+   "name": "bad cell null",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": null
+   },
+   "expect": {
+    "ok": false,
+    "reason": "bad_cell"
+   }
+  },
+  {
+   "name": "bad cell undefined",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {},
+   "expect": {
+    "ok": false,
+    "reason": "bad_cell"
+   }
+  },
+  {
+   "name": "missing move object",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "expect": {
+    "ok": false,
+    "reason": "bad_cell"
+   }
+  },
+  {
+   "name": "X completes top row",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     "O",
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      1,
+      2
+     ]
+    }
+   }
+  },
+  {
+   "name": "O completes diagonal",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "X",
+     null,
+     "O",
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "X",
+      null,
+      "O",
+      null,
+      "X",
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      0,
+      4,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "draw on last cell",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "X",
+     "X",
+     "O",
+     "O",
+     "O",
+     "X",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "X",
+      "X",
+      "O",
+      "O",
+      "O",
+      "X",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": null,
+     "reason": "draw",
+     "winningLine": null
+    }
+   }
+  },
+  {
+   "name": "move after X won",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     "X",
+     "O",
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": false,
+    "reason": "game_over"
+   }
+  },
+  {
+   "name": "move after draw",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "X",
+     "X",
+     "O",
+     "O",
+     "O",
+     "X",
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": false,
+    "reason": "game_over"
+   }
+  },
+  {
+   "name": "X wins on line 0-1-2",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     "O",
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      1,
+      2
+     ]
+    }
+   }
+  },
+  {
+   "name": "X wins on line 3-4-5",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     "X",
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      "X",
+      "X",
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      3,
+      4,
+      5
+     ]
+    }
+   }
+  },
+  {
+   "name": "X wins on line 6-7-8",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     null,
+     null,
+     null,
+     "X",
+     "X",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      null,
+      null,
+      null,
+      "X",
+      "X",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      6,
+      7,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "X wins on line 0-3-6",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "O",
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "O",
+      "X",
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      3,
+      6
+     ]
+    }
+   }
+  },
+  {
+   "name": "X wins on line 1-4-7",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "O",
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      null,
+      "X",
+      null,
+      null,
+      "X",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      1,
+      4,
+      7
+     ]
+    }
+   }
+  },
+  {
+   "name": "X wins on line 2-5-8",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     "X",
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "X",
+      null,
+      null,
+      "X",
+      null,
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      2,
+      5,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "X wins on line 0-4-8",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "O",
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "O",
+      null,
+      "X",
+      null,
+      null,
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      4,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "X wins on line 2-4-6",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     "X",
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "X",
+      null,
+      "X",
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      2,
+      4,
+      6
+     ]
+    }
+   }
+  },
+  {
+   "name": "O wins on line 0-1-2",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     "X",
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "O",
+      "X",
+      "X",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      0,
+      1,
+      2
+     ]
+    }
+   }
+  },
+  {
+   "name": "O wins on line 3-4-5",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     "O",
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      null,
+      "O",
+      "O",
+      "O",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      3,
+      4,
+      5
+     ]
+    }
+   }
+  },
+  {
+   "name": "O wins on line 6-7-8",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     null,
+     null,
+     null,
+     "O",
+     "O",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      null,
+      null,
+      null,
+      null,
+      "O",
+      "O",
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      6,
+      7,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "O wins on line 0-3-6",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "X",
+      "O",
+      null,
+      null,
+      "O",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      0,
+      3,
+      6
+     ]
+    }
+   }
+  },
+  {
+   "name": "O wins on line 1-4-7",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "X",
+     null,
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "X",
+      null,
+      "O",
+      null,
+      null,
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      1,
+      4,
+      7
+     ]
+    }
+   }
+  },
+  {
+   "name": "O wins on line 2-5-8",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     "O",
+     null,
+     null,
+     "O",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      "O",
+      null,
+      null,
+      "O",
+      null,
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      2,
+      5,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "O wins on line 0-4-8",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "X",
+     null,
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "X",
+      null,
+      "O",
+      null,
+      null,
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      0,
+      4,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "O wins on line 2-4-6",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     "O",
+     null,
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      "O",
+      null,
+      "O",
+      null,
+      "O",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      2,
+      4,
+      6
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 1 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 1 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 1 step 3",
+   "state": {
+    "board": [
+     "O",
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 1 step 4",
+   "state": {
+    "board": [
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      "X",
+      null,
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 1 step 5",
+   "state": {
+    "board": [
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     "X",
+     null,
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      "X",
+      null,
+      "X",
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 1 step 6",
+   "state": {
+    "board": [
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     "X",
+     null,
+     "X",
+     "O"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      "O",
+      null,
+      "X",
+      "X",
+      null,
+      "X",
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 1 step 7",
+   "state": {
+    "board": [
+     "O",
+     null,
+     "O",
+     null,
+     "X",
+     "X",
+     null,
+     "X",
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      "O",
+      "X",
+      "X",
+      "X",
+      null,
+      "X",
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      3,
+      4,
+      5
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 2 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 2 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 2 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 2 step 4",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "O",
+      null,
+      null,
+      "O",
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 2 step 5",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "O",
+     null,
+     null,
+     "O",
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "O",
+      null,
+      null,
+      "O",
+      "X",
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 2 step 6",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "O",
+     null,
+     null,
+     "O",
+     "X",
+     null,
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "O",
+      null,
+      "O",
+      "O",
+      "X",
+      null,
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 2 step 7",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "O",
+     null,
+     "O",
+     "O",
+     "X",
+     null,
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "O",
+      "X",
+      "O",
+      "O",
+      "X",
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 2 step 8",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "O",
+     "X",
+     "O",
+     "O",
+     "X",
+     null,
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      "X",
+      "O",
+      "O",
+      "X",
+      null,
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 2 step 9",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "O",
+     "X",
+     "O",
+     "O",
+     "X",
+     null,
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      "X",
+      "O",
+      "O",
+      "X",
+      "X",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      6,
+      7,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 3 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 3 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 3 step 3",
+   "state": {
+    "board": [
+     "O",
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 3 step 4",
+   "state": {
+    "board": [
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 3 step 5",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     null,
+     "X",
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      "X",
+      "X",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 3 step 6",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     null,
+     "X",
+     null,
+     "X",
+     "X",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      "O",
+      "X",
+      null,
+      "X",
+      "X",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 3 step 7",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     "O",
+     "X",
+     null,
+     "X",
+     "X",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      "O",
+      "X",
+      "X",
+      "X",
+      "X",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 3 step 8",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     "O",
+     "X",
+     "X",
+     "X",
+     "X",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "O",
+      "O",
+      "X",
+      "X",
+      "X",
+      "X",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      0,
+      1,
+      2
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 4 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 4 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "O",
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 4 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     "O",
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 4 step 4",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 4 step 5",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      null,
+      "X",
+      null,
+      null,
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 4 step 6",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "O",
+     null,
+     "X",
+     null,
+     null,
+     null,
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      null,
+      "X",
+      null,
+      "O",
+      null,
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 4 step 7",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "O",
+     null,
+     "X",
+     null,
+     "O",
+     null,
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      null,
+      "O",
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 4 step 8",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "O",
+     "X",
+     "X",
+     null,
+     "O",
+     null,
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      null,
+      "O",
+      "O",
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 4 step 9",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "O",
+     "X",
+     "X",
+     null,
+     "O",
+     "O",
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      3,
+      4,
+      5
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 5 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 5 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 5 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      "X",
+      "O",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 5 step 4",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     "X",
+     "O",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      null,
+      "O",
+      null,
+      "X",
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 5 step 5",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     null,
+     "O",
+     null,
+     "X",
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      null,
+      null,
+      "O",
+      null,
+      "X",
+      "O",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 5 step 6",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     null,
+     "O",
+     null,
+     "X",
+     "O",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      null,
+      null,
+      "O",
+      "O",
+      "X",
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 5 step 7",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     null,
+     "O",
+     "O",
+     "X",
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      null,
+      null,
+      "O",
+      "O",
+      "X",
+      "O",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 5 step 8",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     null,
+     "O",
+     "O",
+     "X",
+     "O",
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      "O",
+      null,
+      "O",
+      "O",
+      "X",
+      "O",
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 5 step 9",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     "O",
+     null,
+     "O",
+     "O",
+     "X",
+     "O",
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      "O",
+      "X",
+      "O",
+      "O",
+      "X",
+      "O",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      3,
+      6
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 6 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 6 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 6 step 3",
+   "state": {
+    "board": [
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 6 step 4",
+   "state": {
+    "board": [
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      "O",
+      null,
+      "X",
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 6 step 5",
+   "state": {
+    "board": [
+     "O",
+     null,
+     "O",
+     null,
+     "X",
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      "O",
+      null,
+      "X",
+      "X",
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 6 step 6",
+   "state": {
+    "board": [
+     "O",
+     null,
+     "O",
+     null,
+     "X",
+     "X",
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "O",
+      null,
+      "X",
+      "X",
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      0,
+      1,
+      2
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 7 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 7 step 2",
+   "state": {
+    "board": [
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 7 step 3",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 7 step 4",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      null,
+      "O",
+      null,
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 7 step 5",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null,
+     "O",
+     null,
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      "O",
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      4,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 8 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 8 step 2",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      "O",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 8 step 3",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     "O",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      "X",
+      null,
+      null,
+      "O",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 8 step 4",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     "X",
+     null,
+     null,
+     "O",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      "X",
+      null,
+      null,
+      "O",
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 8 step 5",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     "X",
+     null,
+     null,
+     "O",
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      "X",
+      "X",
+      null,
+      "O",
+      "O",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 8 step 6",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     "X",
+     "X",
+     null,
+     "O",
+     "O",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "O",
+      "X",
+      "X",
+      null,
+      "O",
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 8 step 7",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "O",
+     "X",
+     "X",
+     null,
+     "O",
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "O",
+      "X",
+      "X",
+      null,
+      "O",
+      "O",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 8 step 8",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "O",
+     "X",
+     "X",
+     null,
+     "O",
+     "O",
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      null,
+      "O",
+      "O",
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 8 step 9",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "O",
+     "X",
+     "X",
+     null,
+     "O",
+     "O",
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      3,
+      4,
+      5
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 9 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 9 step 2",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 9 step 3",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      "O",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 9 step 4",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     "O",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      null,
+      null,
+      null,
+      null,
+      "O",
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 9 step 5",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     null,
+     null,
+     null,
+     "O",
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      null,
+      null,
+      null,
+      "X",
+      "O",
+      "O",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 9 step 6",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     null,
+     null,
+     "X",
+     "O",
+     "O",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      null,
+      null,
+      "O",
+      "X",
+      "O",
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 9 step 7",
+   "state": {
+    "board": [
+     "X",
+     "X",
+     null,
+     null,
+     "O",
+     "X",
+     "O",
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "X",
+      "X",
+      null,
+      "O",
+      "X",
+      "O",
+      "O",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      1,
+      2
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 10 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 10 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 10 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      "X",
+      null,
+      null,
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 10 step 4",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     "X",
+     null,
+     null,
+     "O"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      "X",
+      "O",
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 10 step 5",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     "X",
+     "O",
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "X",
+      null,
+      "X",
+      "X",
+      "O",
+      null,
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 10 step 6",
+   "state": {
+    "board": [
+     null,
+     null,
+     "X",
+     null,
+     "X",
+     "X",
+     "O",
+     null,
+     "O"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      "X",
+      null,
+      "X",
+      "X",
+      "O",
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 10 step 7",
+   "state": {
+    "board": [
+     null,
+     "O",
+     "X",
+     null,
+     "X",
+     "X",
+     "O",
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "X",
+      null,
+      "X",
+      "X",
+      "O",
+      null,
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 10 step 8",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "X",
+     null,
+     "X",
+     "X",
+     "O",
+     null,
+     "O"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      "O",
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 10 step 9",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "X",
+     "O",
+     "X",
+     "X",
+     "O",
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      "O",
+      "X",
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": null,
+     "reason": "draw",
+     "winningLine": null
+    }
+   }
+  },
+  {
+   "name": "random game 11 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 11 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      "O",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 11 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     "O",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      "O",
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 11 step 4",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     "O",
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "O",
+      "X",
+      "O",
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 11 step 5",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "O",
+     "X",
+     "O",
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "O",
+      "X",
+      "O",
+      "X",
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 11 step 6",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "O",
+     "X",
+     "O",
+     "X",
+     null,
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "O",
+      "O",
+      "X",
+      "O",
+      "X",
+      null,
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 11 step 7",
+   "state": {
+    "board": [
+     null,
+     null,
+     "O",
+     "O",
+     "X",
+     "O",
+     "X",
+     null,
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      "O",
+      "O",
+      "X",
+      "O",
+      "X",
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      4,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 12 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 12 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 12 step 3",
+   "state": {
+    "board": [
+     "O",
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      "X",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 12 step 4",
+   "state": {
+    "board": [
+     "O",
+     null,
+     "X",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      "X",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 12 step 5",
+   "state": {
+    "board": [
+     "O",
+     null,
+     "X",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "X",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 12 step 6",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "X",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     "O"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "X",
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 12 step 7",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "X",
+     "O",
+     null,
+     null,
+     "X",
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "X",
+      "O",
+      null,
+      null,
+      "X",
+      "X",
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 12 step 8",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "X",
+     "O",
+     null,
+     null,
+     "X",
+     "X",
+     "O"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "X",
+      "O",
+      null,
+      "O",
+      "X",
+      "X",
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 12 step 9",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "X",
+     "O",
+     null,
+     "O",
+     "X",
+     "X",
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "X",
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      1,
+      4,
+      7
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 13 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 13 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 13 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     "O",
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 13 step 4",
+   "state": {
+    "board": [
+     "X",
+     null,
+     "O",
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 13 step 5",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "O",
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "O",
+      "X",
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 13 step 6",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "O",
+     "X",
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "O",
+      "X",
+      "O",
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 13 step 7",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "O",
+     "X",
+     "O",
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      3,
+      6
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 14 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 14 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "O",
+      "X",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 14 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "O",
+     "X",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "O",
+      "X",
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 14 step 4",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "O",
+     "X",
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "O",
+      "O",
+      "X",
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 14 step 5",
+   "state": {
+    "board": [
+     null,
+     null,
+     "O",
+     "O",
+     "X",
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      "O",
+      "O",
+      "X",
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 14 step 6",
+   "state": {
+    "board": [
+     "X",
+     null,
+     "O",
+     "O",
+     "X",
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      "O",
+      "O",
+      "X",
+      "X",
+      "O",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 14 step 7",
+   "state": {
+    "board": [
+     "X",
+     null,
+     "O",
+     "O",
+     "X",
+     "X",
+     "O",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      "O",
+      "O",
+      "X",
+      "X",
+      "O",
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      4,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 15 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 15 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "X",
+      null,
+      "O",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 15 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     "X",
+     null,
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "X",
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 15 step 4",
+   "state": {
+    "board": [
+     null,
+     null,
+     "X",
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "X",
+      "X",
+      "O",
+      "O",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 15 step 5",
+   "state": {
+    "board": [
+     null,
+     null,
+     "X",
+     "X",
+     "O",
+     "O",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 15 step 6",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "X",
+     "X",
+     "O",
+     "O",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      null,
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 15 step 7",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "X",
+     "X",
+     "O",
+     "O",
+     null,
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      null,
+      "O",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 15 step 8",
+   "state": {
+    "board": [
+     null,
+     "X",
+     "X",
+     "X",
+     "O",
+     "O",
+     null,
+     "O",
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      null,
+      "O",
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 15 step 9",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     "X",
+     "X",
+     "O",
+     "O",
+     null,
+     "O",
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      "X",
+      "O",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": null,
+     "reason": "draw",
+     "winningLine": null
+    }
+   }
+  },
+  {
+   "name": "random game 16 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 16 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 16 step 3",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      "X",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 16 step 4",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     "X",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      "O",
+      null,
+      "X",
+      null,
+      "X",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 16 step 5",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     "O",
+     null,
+     "X",
+     null,
+     "X",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      "X",
+      "O",
+      null,
+      "X",
+      null,
+      "X",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 16 step 6",
+   "state": {
+    "board": [
+     null,
+     "O",
+     "X",
+     "O",
+     null,
+     "X",
+     null,
+     "X",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "X",
+      "O",
+      null,
+      "X",
+      null,
+      "X",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 16 step 7",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     "X",
+     "O",
+     null,
+     "X",
+     null,
+     "X",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "X",
+      "O",
+      null,
+      "X",
+      null,
+      "X",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      2,
+      5,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 17 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 17 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 17 step 3",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 17 step 4",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     null,
+     "X",
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 17 step 5",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     null,
+     "X",
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "X",
+      null,
+      "X",
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      2,
+      4,
+      6
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 18 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 18 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "X",
+      null,
+      "O",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 18 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "X",
+     null,
+     "O",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "X",
+      "X",
+      "O",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 18 step 4",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "X",
+     "X",
+     "O",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      "X",
+      "X",
+      "O",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 18 step 5",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     "X",
+     "X",
+     "O",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      "X",
+      "X",
+      "O",
+      null,
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 18 step 6",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     "X",
+     "X",
+     "O",
+     null,
+     null,
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      "X",
+      "X",
+      "O",
+      "O",
+      null,
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 18 step 7",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     "X",
+     "X",
+     "O",
+     "O",
+     null,
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      "X",
+      "X",
+      "O",
+      "O",
+      "X",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 18 step 8",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     "X",
+     "X",
+     "O",
+     "O",
+     "X",
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      "X",
+      "X",
+      "O",
+      "O",
+      "X",
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 18 step 9",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     "X",
+     "X",
+     "O",
+     "O",
+     "X",
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      "X",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": null,
+     "reason": "draw",
+     "winningLine": null
+    }
+   }
+  },
+  {
+   "name": "random game 19 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 19 step 2",
+   "state": {
+    "board": [
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      null,
+      "O",
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 19 step 3",
+   "state": {
+    "board": [
+     "X",
+     null,
+     null,
+     "O",
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      null,
+      "O",
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 19 step 4",
+   "state": {
+    "board": [
+     "X",
+     null,
+     null,
+     "O",
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      null,
+      "O",
+      null,
+      "X",
+      null,
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 19 step 5",
+   "state": {
+    "board": [
+     "X",
+     null,
+     null,
+     "O",
+     null,
+     "X",
+     null,
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      null,
+      "O",
+      null,
+      "X",
+      null,
+      "O",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 19 step 6",
+   "state": {
+    "board": [
+     "X",
+     null,
+     null,
+     "O",
+     null,
+     "X",
+     null,
+     "O",
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      "O",
+      "O",
+      null,
+      "X",
+      null,
+      "O",
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 19 step 7",
+   "state": {
+    "board": [
+     "X",
+     null,
+     "O",
+     "O",
+     null,
+     "X",
+     null,
+     "O",
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      "O",
+      "O",
+      "X",
+      "X",
+      null,
+      "O",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      0,
+      4,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 20 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 20 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 20 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "O",
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "O",
+      null,
+      "X",
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 20 step 4",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "O",
+     null,
+     "X",
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      "O",
+      null,
+      "X",
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 20 step 5",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     "O",
+     null,
+     "X",
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      "O",
+      "X",
+      "X",
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 20 step 6",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     "O",
+     "X",
+     "X",
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      "O",
+      "X",
+      "X",
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 20 step 7",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     "O",
+     "X",
+     "X",
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      "O",
+      "X",
+      "X",
+      "X",
+      null,
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 20 step 8",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     "O",
+     "X",
+     "X",
+     "X",
+     null,
+     "X"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      null,
+      "O",
+      "X",
+      "X",
+      "X",
+      "O",
+      "X"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 20 step 9",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     null,
+     "O",
+     "X",
+     "X",
+     "X",
+     "O",
+     "X"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      "X",
+      "O",
+      "X"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      2,
+      5,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 21 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 21 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 21 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 21 step 4",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      "X",
+      "O",
+      "O",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 21 step 5",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     "X",
+     "O",
+     "O",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      "X",
+      "O",
+      "O",
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 21 step 6",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     "X",
+     "O",
+     "O",
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      "X",
+      "O",
+      "O",
+      "X",
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 21 step 7",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     "X",
+     "O",
+     "O",
+     "X",
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      "X",
+      "O",
+      "O",
+      "X",
+      "X",
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 21 step 8",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     "X",
+     "O",
+     "O",
+     "X",
+     "X",
+     "O"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      null,
+      "X",
+      "O",
+      "O",
+      "X",
+      "X",
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": true,
+     "winner": "O",
+     "reason": "line",
+     "winningLine": [
+      0,
+      4,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 22 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 22 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 22 step 3",
+   "state": {
+    "board": [
+     null,
+     "O",
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      "X",
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 22 step 4",
+   "state": {
+    "board": [
+     null,
+     "O",
+     "X",
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      "X",
+      "O",
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 22 step 5",
+   "state": {
+    "board": [
+     null,
+     "O",
+     "X",
+     "O",
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 22 step 6",
+   "state": {
+    "board": [
+     null,
+     "O",
+     "X",
+     "O",
+     "X",
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      null,
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 22 step 7",
+   "state": {
+    "board": [
+     null,
+     "O",
+     "X",
+     "O",
+     "X",
+     "X",
+     null,
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "O",
+      "X",
+      "O",
+      "X",
+      "X",
+      "X",
+      null,
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      2,
+      4,
+      6
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 23 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 23 step 2",
+   "state": {
+    "board": [
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 23 step 3",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 23 step 4",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      null,
+      "O",
+      null,
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 23 step 5",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     null,
+     "O",
+     null,
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      null,
+      "O",
+      "X",
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 23 step 6",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     null,
+     "O",
+     "X",
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "O",
+      "O",
+      "X",
+      null,
+      "X",
+      null,
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 23 step 7",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "O",
+     "O",
+     "X",
+     null,
+     "X",
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "O",
+      "O",
+      "X",
+      null,
+      "X",
+      "X",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 23 step 8",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "O",
+     "O",
+     "X",
+     null,
+     "X",
+     "X",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "O",
+      "O",
+      "X",
+      null,
+      "X",
+      "X",
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 23 step 9",
+   "state": {
+    "board": [
+     "X",
+     "O",
+     "O",
+     "O",
+     "X",
+     null,
+     "X",
+     "X",
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "X",
+      "O",
+      "O",
+      "O",
+      "X",
+      "X",
+      "X",
+      "X",
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": null,
+     "reason": "draw",
+     "winningLine": null
+    }
+   }
+  },
+  {
+   "name": "random game 24 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 2
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 24 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 8
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null,
+      null,
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 24 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null,
+     null,
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      "X",
+      "X",
+      null,
+      null,
+      null,
+      null,
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 24 step 4",
+   "state": {
+    "board": [
+     null,
+     null,
+     "X",
+     "X",
+     null,
+     null,
+     null,
+     null,
+     "O"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      "X",
+      "X",
+      null,
+      null,
+      null,
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 24 step 5",
+   "state": {
+    "board": [
+     "O",
+     null,
+     "X",
+     "X",
+     null,
+     null,
+     null,
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      null,
+      "X",
+      "X",
+      null,
+      "X",
+      null,
+      null,
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 24 step 6",
+   "state": {
+    "board": [
+     "O",
+     null,
+     "X",
+     "X",
+     null,
+     "X",
+     null,
+     null,
+     "O"
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "X",
+      "X",
+      null,
+      "X",
+      null,
+      null,
+      "O"
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 24 step 7",
+   "state": {
+    "board": [
+     "O",
+     "O",
+     "X",
+     "X",
+     null,
+     "X",
+     null,
+     null,
+     "O"
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "O",
+      "X",
+      "X",
+      "X",
+      "X",
+      null,
+      null,
+      "O"
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      3,
+      4,
+      5
+     ]
+    }
+   }
+  },
+  {
+   "name": "random game 25 step 1",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 5
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      null,
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 25 step 2",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     null,
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 7
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      "X",
+      null,
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 25 step 3",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     "X",
+     null,
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 4
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      "X",
+      null,
+      "O",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 25 step 4",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     "X",
+     null,
+     "O",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 6
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      null,
+      null,
+      null,
+      "X",
+      "X",
+      "O",
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 25 step 5",
+   "state": {
+    "board": [
+     null,
+     null,
+     null,
+     null,
+     "X",
+     "X",
+     "O",
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 1
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      null,
+      "X",
+      null,
+      null,
+      "X",
+      "X",
+      "O",
+      "O",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 25 step 6",
+   "state": {
+    "board": [
+     null,
+     "X",
+     null,
+     null,
+     "X",
+     "X",
+     "O",
+     "O",
+     null
+    ],
+    "turn": "O"
+   },
+   "move": {
+    "cell": 0
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      null,
+      null,
+      "X",
+      "X",
+      "O",
+      "O",
+      null
+     ],
+     "turn": "X"
+    },
+    "status": {
+     "over": false
+    }
+   }
+  },
+  {
+   "name": "random game 25 step 7",
+   "state": {
+    "board": [
+     "O",
+     "X",
+     null,
+     null,
+     "X",
+     "X",
+     "O",
+     "O",
+     null
+    ],
+    "turn": "X"
+   },
+   "move": {
+    "cell": 3
+   },
+   "expect": {
+    "ok": true,
+    "state": {
+     "board": [
+      "O",
+      "X",
+      null,
+      "X",
+      "X",
+      "X",
+      "O",
+      "O",
+      null
+     ],
+     "turn": "O"
+    },
+    "status": {
+     "over": true,
+     "winner": "X",
+     "reason": "line",
+     "winningLine": [
+      3,
+      4,
+      5
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -1,7 +1,6 @@
 /**
- * 🎯 This app has no pages at all — only API routes. Next.js App
- * Router still requires a root layout to exist for the build to work,
- * even when nothing ever renders it. Kept deliberately minimal.
+ * Root layout, required by the App Router. The app is mostly API routes; the only pages are the game clients under
+ * /games/<game> (each brings its own styles, so nothing global is set here).
  */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

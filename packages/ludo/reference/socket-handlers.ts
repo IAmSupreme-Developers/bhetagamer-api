@@ -1,0 +1,630 @@
+import { Server as SocketIOServer, Socket } from 'socket.io';
+import { v4 as uuidv4 } from 'uuid';
+import { attachSessionAuth, requireSession, requireOwnPlayerId } from '@/lib/socket/session-auth';
+import { gameStateManager, registerDisconnectForfeitHook, Player, BaseGameData, registerGameDataRevive } from '@/lib/game-engine-multi/GameStateManager';
+import { GroupMatchmaker } from '@/lib/game-engine-multi/GroupMatchmakerV2';
+import { buildMatchPayload } from '../shared/multi/group-utils';
+import { createGameRoom } from '../shared/multi/room-factory';
+import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
+import { publicPlayers } from '../shared/multi/seat-guards';
+import { startAfkTimer, clearAfkTimer } from '../shared/multi/afk-timers';
+import { safeMarkSessionEnded } from '../shared/lifecycle';
+import { getMatchConfig, getAfkConfig } from '../shared/game-configs';
+import socketEventbus from '@/lib/socket/eventbus';
+import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPayload, HostedCreateTicketPayload, HostedAddPlayerPayload, HostedPromoteTicketPayload } from '@/lib/socket/eventbus';
+import type { GameType, MatchGroup, MatchPlayer } from '../../gaas/types';
+import { LudoEngine, LudoGameState } from './LudoEngine';
+import { LUDO_RULES, LUDO_COLORS, LudoColor } from './rules';
+import type { BotBiasMap } from '../shared/bot-bias';
+
+const GAME: GameType = 'ludo';
+const AFK_WARN_EVENT  = 'ludo:afk_warning';
+
+/**
+ * 🐛 Real feature added, not just a tweak — AFK timing used to be two
+ * hardcoded constants (60_000/45_000), same as every other migrated
+ * game, with no way for a tenant to customize it. Now resolved per-room
+ * from whichever connected player's session token carries an
+ * afkConfig override (set via POST /api/v1/sessions' own afkConfig
+ * field, already platform-bounds-clamped by the time it reaches here —
+ * see resolveAfkConfig in shared/game-configs.ts), falling back to
+ * ludo's own registered default (15_000/11_250 — see GAME_AFK_CONFIGS)
+ * when no session carries one. Resolved ONCE per room, at the moment
+ * the room actually starts, and stored on the room's own gameData
+ * (afkTimeoutMs/afkWarnMs) — every later startAfkTimer call for that
+ * room reads the room's own stored values, not re-deriving from
+ * whichever socket happens to trigger a given handler.
+ */
+function resolveRoomAfkConfig(sockets: (Socket | null | undefined)[]): { timeoutMs: number; warnMs: number } {
+  for (const s of sockets) {
+    if (!s) continue;
+    const session = requireSession(s);
+    if (session?.afkConfig) return session.afkConfig;
+  }
+  return getAfkConfig(GAME);
+}
+
+/**
+ * Per-player bot difficulty/elo for this room, straight from each socket's
+ * own verified session (see session-auth.ts's botSecret check) — nothing
+ * to do with the JWT roster. A room with no bots yields {} here, meaning
+ * every roll stays plain Math.random() (see LudoEngine.pickFavorableDice's
+ * own early-outs for the same guarantee from the engine side).
+ */
+function resolveBotBias(sockets: (Socket | null | undefined)[]): BotBiasMap {
+  const bias: BotBiasMap = {};
+  for (const s of sockets) {
+    if (!s) continue;
+    const session = requireSession(s);
+    if (session?.isBot) bias[session.playerId] = { difficulty: session.difficulty, elo: session.elo };
+  }
+  return bias;
+}
+
+// ── Animation durations ───────────────────────────────────────────────────────
+// Single source of truth — all timings live in LUDO_RULES so variants
+// (fast, classic, training) automatically get correct timings.
+const ANIM = {
+  ROLL:         LUDO_RULES.rollAnimationMs,
+  SHOW_NUMBER:  LUDO_RULES.showNumberMs,
+  PAWN_MOVE:    LUDO_RULES.pawnMoveMs,
+  PAWN_CAPTURE: LUDO_RULES.pawnCaptureMs,
+  PAWN_EXIT_BASE: LUDO_RULES.pawnExitBaseMs,
+  TURN_HANDOFF: LUDO_RULES.turnHandoffMs,
+} as const;
+
+interface LudoGameData extends BaseGameData {
+  engine:    LudoEngine;
+  gameState: LudoGameState;
+  /** Resolved once per room by resolveRoomAfkConfig — see that
+   *  function's own docstring for why this exists and where it's set.
+   *  Non-optional: startGame always sets these; every later
+   *  setGameData call for a room mutates its existing gameData rather
+   *  than constructing a fresh one, so they stay populated for the
+   *  room's whole lifetime. */
+  afkTimeoutMs: number;
+  afkWarnMs:    number;
+  /** Resolved once per room by resolveBotBias — same treatment as
+   *  afkTimeoutMs/afkWarnMs above (resolved from sockets at start,
+   *  persisted here so a later Redis rehydrate doesn't need live
+   *  sockets to reconstruct it). Empty object when no bot is in the
+   *  room — every roll then stays plain Math.random(). */
+  botBias: BotBiasMap;
+}
+
+// Rebuilds a live LudoEngine after a Redis rehydrate — see the
+// "Rehydration revive registry" section in GameStateManager.ts for why
+// this exists and why it's registered here at module scope, not inside
+// initializeLudoHandlers (must run before rehydrateGameState(), and
+// server.ts imports this module before calling that).
+//
+// Uses dead.rules (whatever rules the room actually started with —
+// LUDO_RULES_CLASSIC/FAST/TRAINING are all different objects, so this
+// must NOT just hardcode the LUDO_RULES default) and gd.gameState (the
+// plain mirror this file already keeps synced after every mutation).
+// Colors aren't passed to the constructor — loadState() below replaces
+// `state` (including each player's color) wholesale immediately after,
+// so whatever the constructor computes for colors is thrown away anyway.
+registerGameDataRevive(GAME, (gameData, room) => {
+  const gd = gameData as LudoGameData;
+  const dead: any = gd.engine;
+  if (!dead || typeof dead.getState === 'function') return;
+  // botBias comes from gd itself (persisted at startGame time), not from
+  // sockets — sockets aren't necessarily connected yet at rehydrate time,
+  // same reasoning as afkTimeoutMs/afkWarnMs above.
+  const engine = new LudoEngine(dead.rules, room.players.map(p => p.id), undefined, gd.botBias);
+  engine.loadState(gd.gameState); // also derives finishedCount — see LudoEngine.loadState
+  gd.engine = engine;
+});
+
+function generateRoomCode(): string {
+  return Math.random().toString(36).substring(2, 8).toUpperCase();
+}
+
+export const initializeLudoHandlers = (io: SocketIOServer) => {
+  const ns = io.of(`/${GAME}`);
+  attachSessionAuth(ns); // reject handshake before any game:* event can fire
+
+  // ── Game over ──────────────────────────────────────────────────────────────
+  const emitGameOver = (roomId: string, winner: string | undefined, reason: string) => {
+    clearAfkTimer(roomId);
+    gameStateManager.endGame(roomId, winner);
+    const room = gameStateManager.getRoom(roomId);
+    const gd   = room?.gameData as LudoGameData | undefined;
+    ns.to(roomId).emit('game:over', {
+      winner,
+      winners: gd?.gameState.winners ?? [],
+      reason,
+    });
+    safeMarkSessionEnded(roomId, GAME, winner, reason);
+  };
+
+  // ── AFK forfeit ────────────────────────────────────────────────────────────
+  // A player who disconnects gets 60s to come back (the room is paused meanwhile). If they don't, GameStateManager ends
+  // the game and reports the result to the tenant itself (settling any stake) — but it has no way to reach a live socket.
+  // This is the piece that was missing everywhere except pool: telling the surviving player(s) their opponent is gone, so
+  // they (or a bot in their seat) aren't left sitting on a room that GameStateManager deletes five seconds later. Deliberately
+  // NOT calling emitGameOver/endGame/safeMarkSessionEnded here — GameStateManager already did all three before this fires;
+  // this only clears the timer and broadcasts.
+  registerDisconnectForfeitHook(GAME, (roomId, winner) => {
+    clearAfkTimer(roomId);
+    // A single-winner array, not the full engine result: the engine's own win-check never ran for a forfeit, so
+    // "winners" here is exactly what's known to be true (the survivor), not a guess at anything richer.
+    ns.to(roomId).emit('game:over', { winner, winners: winner ? [winner] : [], reason: 'disconnect' });
+  });
+
+  const onAfkForfeit = (roomId: string, loserId: string) => {
+    const room   = gameStateManager.getRoom(roomId);
+    const active = room?.players.filter(p => p.id !== loserId) ?? [];
+    if (active.length <= 1) {
+      emitGameOver(roomId, active[0]?.id, 'afk_timeout');
+      return;
+    }
+
+    // 🐛 gameStateManager.handlePlayerQuit only touches room-level
+    // bookkeeping (room.players/room.currentTurn) — LudoEngine keeps its
+    // OWN internal players/currentTurn that every roll/move actually reads
+    // from. Without also calling removePlayer here, the engine keeps the
+    // AFK'd player in rotation forever (nobody ever moves on their
+    // behalf again), so the next real player's rolls get rejected as
+    // "Not your turn" and they'd get wrongly AFK'd too.
+    const gd = room!.gameData as LudoGameData;
+    gd.engine.removePlayer(loserId);
+    gd.gameState = gd.engine.getState();
+    gameStateManager.handlePlayerQuit(loserId);
+    gameStateManager.setTurn(roomId, gd.gameState.currentTurn);
+
+    ns.to(roomId).emit('ludo:player_forfeited', {
+      playerId: loserId, reason: 'afk_timeout', state: gd.gameState,
+    });
+
+    // Re-arm the timer for whoever's turn it now is — nothing else will,
+    // since no move event fired to trigger the usual restart.
+    const freshRoom = gameStateManager.getRoom(roomId);
+    if (freshRoom && freshRoom.state === 'playing' && gd.afkTimeoutEnabled) {
+      startAfkTimer(roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: gd.afkTimeoutMs, warnMs: gd.afkWarnMs });
+    }
+  };
+
+  // ── Start game ─────────────────────────────────────────────────────────────
+  const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups, matchGroups }: {
+    players: Player[]; sockets: (Socket | null)[]; sessionId?: string;
+    afkTimeoutEnabled: boolean; groups?: string[][]; matchGroups?: MatchGroup[];
+  }) => {
+    const colors = LUDO_COLORS.slice(0, players.length) as LudoColor[];
+    players.forEach((p, i) => { p.color = colors[i]; });
+
+    const botBias   = resolveBotBias(sockets);
+    const engine    = new LudoEngine(LUDO_RULES, players.map(p => p.id), colors, botBias);
+    const gameState = engine.getState();
+    const afkConfig = resolveRoomAfkConfig(sockets);
+
+    const { room } = createGameRoom({
+      game: GAME, players, sockets, groups,
+      namespace: ns, sessionId,
+      initialGameData: { engine, gameState, afkTimeoutMs: afkConfig.timeoutMs, afkWarnMs: afkConfig.warnMs, botBias },
+      afk: afkTimeoutEnabled
+        ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: { timeoutMs: afkConfig.timeoutMs, warnMs: afkConfig.warnMs } }
+        : undefined,
+      matchGroups,
+    });
+
+    sockets.forEach((s, i) => {
+      s?.emit('game:started', {
+        roomId:  room.id,
+        players: publicPlayers(room.players),
+        color:   colors[i],
+        state:   gameState,
+        rules:   LUDO_RULES,
+      });
+    });
+
+    // Emit initial roll_prompt phase — the client's own roll button
+    // handles the rest.
+    ns.to(room.id).emit('ludo:phase', { name: 'roll_prompt' });
+  };
+
+  // ── Matchmaker ─────────────────────────────────────────────────────────────
+  const matchmaker = new GroupMatchmaker(
+    (_game: string, matchGroups: MatchGroup[], _config: any) => {
+      const { players, sockets, groups } = buildMatchPayload(matchGroups, ns);
+      const sessionId = matchGroups[0]?.players[0]?.sessionId ?? matchGroups[1]?.players[0]?.sessionId;
+      startGame({ players, sockets, groups, sessionId, afkTimeoutEnabled: true, matchGroups });
+    },
+    ns,
+  );
+
+  /**
+   * 🌐 REST → live-process bridge for the full hosted lifecycle —
+   * mirrors checkers'/tictactoe's/connect4's/fight-arena's/pool's own
+   * copy exactly. Ludo previously reached this via shared/multi/
+   * matchmaking.ts's registerMatchmakingHandlers — given its own inline
+   * copy here now (option (b): ludo gets its own copy, matching every
+   * other migrated game, rather than swapping the shared file itself
+   * and affecting archery/chess/chkobe before they're actually
+   * migrated).
+   */
+  socketEventbus.subscribe('hosted:submit_group_request', ({ game, tenantId, config, playerIds, callback }: HostedSubmitGroupPayload) => {
+    if (game !== GAME) return;
+    const players: MatchPlayer[] = playerIds
+      .map((pid) => {
+        const conn = matchmaker.getConnectedPlayer(pid);
+        return conn ? { playerId: pid, socketId: conn.socketId, username: conn.username, rating: 1, sessionId: conn.sessionId } : null;
+      })
+      .filter((p): p is NonNullable<typeof p> => p !== null);
+    if (players.length < config.groupMinSize) { callback(null); return; }
+    const group: MatchGroup = { id: uuidv4(), players, rating: 1, createdAt: Date.now() };
+    matchmaker.submitGroup(GAME, tenantId, group, config);
+    callback({ groupId: group.id, playerCount: players.length });
+  });
+
+  socketEventbus.subscribe('hosted:start_match_request', ({ game, tenantId, config, groupIds, callback }: HostedStartMatchPayload) => {
+    if (game !== GAME) return;
+    const pool = matchmaker.getPool(GAME, tenantId, config);
+    const groups = pool.filter((g) => groupIds.includes(g.id));
+    if (groups.length < config.minGroups) { callback(null); return; }
+    matchmaker.startMatch(GAME, tenantId, groups, config);
+    callback({ groupCount: groups.length });
+  });
+
+  socketEventbus.subscribe('hosted:get_pool_request', ({ game, tenantId, config, callback }: HostedGetPoolPayload) => {
+    if (game !== GAME) return;
+    callback(matchmaker.getPool(GAME, tenantId, config));
+  });
+
+  socketEventbus.subscribe('hosted:create_ticket_request', ({ game, tenantId, config, callback }: HostedCreateTicketPayload) => {
+    if (game !== GAME) return;
+    callback({ ticketId: matchmaker.createHostedTicket(GAME, tenantId, config) });
+  });
+
+  socketEventbus.subscribe('hosted:add_player_request', ({ game, tenantId, config, ticketId, playerId, callback }: HostedAddPlayerPayload) => {
+    if (game !== GAME) return;
+    callback(matchmaker.addPlayerToHostedTicket(GAME, tenantId, ticketId, playerId, config));
+  });
+
+  socketEventbus.subscribe('hosted:promote_ticket_request', ({ game, tenantId, config, ticketId, callback }: HostedPromoteTicketPayload) => {
+    if (game !== GAME) return;
+    callback(matchmaker.promoteHostedTicket(GAME, tenantId, ticketId, config));
+  });
+
+  ns.on('connection', (socket: Socket) => {
+    console.log(`[${GAME}] connect ${socket.id}`);
+    socket.onAny((event, ...args) => console.log(`[${GAME}] ${socket.id} >> ${event}`, args.length ? args : ''));
+
+    /**
+     * 🔌 Registers this connection the instant it authenticates, and
+     * writes connect/disconnect history onto the session record — same
+     * registry, same fire-and-forget dynamic-import pattern as every
+     * other migrated game.
+     */
+    const connSession = requireSession(socket);
+    if (connSession?.playerId) {
+      matchmaker.registerConnection(connSession.playerId, socket.id, connSession.playerId, connSession.sessionId);
+      import('../../gaas/service').then(({ updatePlayerConnectionInfo }) =>
+        updatePlayerConnectionInfo(connSession.sessionId, GAME, connSession.playerId, {
+          socketId: socket.id, connectedAt: Date.now(),
+        })
+      ).catch(() => {});
+      socket.on('disconnect', () => {
+        matchmaker.unregisterConnection(connSession.playerId);
+        import('../../gaas/service').then(({ updatePlayerConnectionInfo }) =>
+          updatePlayerConnectionInfo(connSession.sessionId, GAME, connSession.playerId, {
+            disconnectedAt: Date.now(),
+          })
+        ).catch(() => {});
+      });
+    }
+
+    // ── Private room: host creates ─────────────────────────────────────────
+    socket.on('private:create', async (data: {
+      username: string; playerId?: string; elo?: number;
+      afkTimeoutEnabled?: boolean; sessionId?: string;
+    }) => {
+      const config = getMatchConfig(GAME);
+      let tenantId: string | undefined;
+      let mode: 'live' | 'test' | 'training' | undefined;
+      if (data.sessionId) {
+        try {
+          const { getSessionById } = await import('../../gaas/service');
+          const session = await getSessionById(data.sessionId, GAME);
+          if (session) { tenantId = session.tenantId; mode = session.mode; }
+        } catch {}
+      }
+      if (data.playerId && !requireOwnPlayerId(socket, data.playerId)) return;
+      const playerId = data.playerId || uuidv4();
+      const player: Player = { id: playerId, socketId: socket.id, username: data.username, elo: data.elo ?? 1200 };
+      const roomCode = generateRoomCode();
+      const room = gameStateManager.createPrivateRoom(GAME, config.maxGroups, player, roomCode, tenantId, mode);
+      socket.join(room.id);
+      socket.emit('private:created', { roomId: room.id, roomCode, playerId });
+    });
+
+    // ── Hosted room: host creates ────────────────────────────────────────
+    socket.on('hosted:create', async (data: {
+      username: string; playerId?: string; elo?: number;
+      afkTimeoutEnabled?: boolean; sessionId?: string;
+    }) => {
+      const config = getMatchConfig(GAME);
+      let tenantId: string | undefined;
+      let mode: 'live' | 'test' | 'training' | undefined;
+      let roomCode = generateRoomCode();
+      if (data.sessionId) {
+        try {
+          const { getSessionById } = await import('../../gaas/service');
+          const session = await getSessionById(data.sessionId, GAME);
+          if (session) { tenantId = session.tenantId; mode = session.mode; }
+          if (session?.roomCode) roomCode = session.roomCode;
+        } catch {}
+      }
+      if (data.playerId && !requireOwnPlayerId(socket, data.playerId)) return;
+      const playerId = data.playerId || uuidv4();
+      const player: Player = { id: playerId, socketId: socket.id, username: data.username, elo: data.elo ?? 1200 };
+      const totalPlayers = config.groupMaxSize * config.maxGroups;
+      const room = gameStateManager.createPrivateRoom(GAME, totalPlayers, player, roomCode, tenantId, mode, 'hosted');
+      socket.join(room.id);
+      socket.emit('private:created', { roomId: room.id, roomCode, playerId });
+
+      if (data.sessionId) {
+        gameStateManager.updateGameState(room.id, { sessionId: data.sessionId });
+      }
+    });
+
+    // ── Private room: guest joins by code ──────────────────────────────────
+    socket.on('private:join', async (data: {
+      username: string; playerId?: string; elo?: number;
+      roomCode: string; afkTimeoutEnabled?: boolean; sessionId?: string;
+    }) => {
+      const config = getMatchConfig(GAME);
+      let joinerTenantId: string | undefined;
+      let joinerMode: 'live' | 'test' | 'training' | undefined;
+      if (data.sessionId) {
+        try {
+          const { getSessionById } = await import('../../gaas/service');
+          const session = await getSessionById(data.sessionId, GAME);
+          if (session) { joinerTenantId = session.tenantId; joinerMode = session.mode; }
+        } catch {}
+      }
+
+      const room = gameStateManager.getRoomByCode(data.roomCode, joinerTenantId);
+      if (!room) { socket.emit('error', { message: 'Room not found', code: 'ROOM_NOT_FOUND' }); return; }
+      if (room.gameType !== GAME) { socket.emit('error', { message: 'Wrong game', code: 'WRONG_GAME' }); return; }
+      if (room.state !== 'waiting') { socket.emit('error', { message: 'Room already started', code: 'ROOM_STARTED' }); return; }
+      if (room.players.length >= (config?.maxGroups ?? 2)) { socket.emit('error', { message: 'Room is full', code: 'ROOM_FULL' }); return; }
+
+      if (room.tenantId && joinerTenantId && room.mode) {
+        if (room.mode !== joinerMode) {
+          socket.emit('error', { message: 'Session mode mismatch', code: 'MODE_MISMATCH' }); return;
+        }
+        if (room.mode !== 'training' && room.tenantId !== joinerTenantId) {
+          socket.emit('error', { message: 'Room belongs to a different tenant', code: 'TENANT_MISMATCH' }); return;
+        }
+      }
+
+      if (data.playerId && !requireOwnPlayerId(socket, data.playerId)) return;
+      const playerId = data.playerId || uuidv4();
+      const player: Player = { id: playerId, socketId: socket.id, username: data.username, elo: data.elo ?? 1200 };
+      gameStateManager.addPlayerToRoom(room.id, player);
+      socket.join(room.id);
+
+      ns.to(room.id).emit('private:player_joined', { playerId, username: data.username, playerCount: room.players.length });
+
+      if (room.players.length === config.maxGroups) {
+        const sockets = room.players.map(p => (p.socketId === socket.id ? socket : ns.sockets.get(p.socketId)) ?? null);
+        startGame({ players: room.players, sockets, sessionId: data.sessionId, afkTimeoutEnabled: data.afkTimeoutEnabled !== false });
+      }
+    });
+
+    // ── Matchmaking: join queue ──────────────────────────────────────────
+    socket.on('matchmaking:join', async (data: {
+      username: string; playerId?: string; elo?: number;
+      afkTimeoutEnabled?: boolean; sessionId?: string;
+    }) => {
+      const config = getMatchConfig(GAME);
+      if (data.playerId && !requireOwnPlayerId(socket, data.playerId)) return;
+      const playerId = data.playerId || uuidv4();
+      matchmaker.registerConnection(playerId, socket.id, data.username, data.sessionId);
+
+      let tenantId = '__no_session__';
+      if (data.sessionId) {
+        try {
+          const { getSessionById } = await import('../../gaas/service');
+          const session = await getSessionById(data.sessionId, GAME);
+          if (session?.status === 'ended')  { socket.emit('error', { message: 'Session already ended',  code: 'SESSION_ENDED'  }); return; }
+          if (session?.status === 'active') { socket.emit('error', { message: 'Session already active', code: 'SESSION_ACTIVE' }); return; }
+          if (session?.tenantId) tenantId = session.tenantId;
+        } catch {}
+      }
+
+      const matchPlayer: MatchPlayer = {
+        playerId, socketId: socket.id, username: data.username, rating: 1, sessionId: data.sessionId,
+      };
+      matchmaker.joinQueue(GAME, tenantId, matchPlayer, config);
+    });
+
+    socket.on('matchmaking:leave', (data: { playerId: string }) => {
+      if (!requireOwnPlayerId(socket, data.playerId)) return;
+      const existingRoom = gameStateManager.getRoomByPlayerId(data.playerId);
+      if (existingRoom?.state === 'playing') { socket.emit('matchmaking:already_started', { roomId: existingRoom.id }); return; }
+      matchmaker.leaveQueue(GAME, data.playerId);
+    });
+
+    socket.on('matchmaking:join_group', async (data: {
+      username: string; playerId: string; sessionId?: string; groupId: string;
+      elo?: number;
+    }) => {
+      if (!requireOwnPlayerId(socket, data.playerId)) return;
+      const config = getMatchConfig(GAME);
+      const playerId = data.playerId;
+
+      let tenantId = '__no_session__';
+      if (data.sessionId) {
+        try {
+          const { getSessionById } = await import('../../gaas/service');
+          const session = await getSessionById(data.sessionId, GAME);
+          if (session?.tenantId) tenantId = session.tenantId;
+        } catch {}
+      }
+
+      const player: MatchPlayer = {
+        playerId, socketId: socket.id, username: data.username, rating: 1, sessionId: data.sessionId,
+      };
+      matchmaker.joinQueue(GAME, tenantId, player, config, data.groupId);
+    });
+
+    // ── Tenant hooks ─────────────────────────────────────────────────────
+    socket.on('hosted:submit_group', (data: { playerIds: string[] }) => {
+      const config = getMatchConfig(GAME);
+      const tenantId = requireSession(socket)?.tenantId ?? '__no_session__';
+
+      const players: MatchPlayer[] = data.playerIds
+        .map((pid) => {
+          const conn = matchmaker.getConnectedPlayer(pid);
+          return conn ? { playerId: pid, socketId: conn.socketId, username: conn.username, rating: 1, sessionId: conn.sessionId } : null;
+        })
+        .filter((p): p is NonNullable<typeof p> => p !== null);
+
+      if (players.length < config.groupMinSize) {
+        socket.emit('error', { message: 'Not enough valid players for group', code: 'INVALID_GROUP' });
+        return;
+      }
+
+      const group: MatchGroup = { id: uuidv4(), players, rating: 1, createdAt: Date.now() };
+      matchmaker.submitGroup(GAME, tenantId, group, config);
+      socket.emit('hosted:group_submitted', { groupId: group.id, playerCount: players.length });
+    });
+
+    socket.on('hosted:start_match', (data: { groupIds: string[] }) => {
+      const config = getMatchConfig(GAME);
+      const tenantId = requireSession(socket)?.tenantId ?? '__no_session__';
+      const pool = matchmaker.getPool(GAME, tenantId, config);
+      const groups = pool.filter(g => data.groupIds.includes(g.id));
+      if (groups.length < config.minGroups) {
+        socket.emit('error', { message: 'Not enough groups to start match', code: 'NOT_ENOUGH_GROUPS' });
+        return;
+      }
+      matchmaker.startMatch(GAME, tenantId, groups, config);
+      socket.emit('hosted:match_started', { groupCount: groups.length });
+    });
+
+    socket.on('hosted:rebalance_pool', () => {
+      const config = getMatchConfig(GAME);
+      const tenantId = requireSession(socket)?.tenantId ?? '__no_session__';
+      const result = matchmaker.rebalanceHostedPool(GAME, tenantId, config);
+      if (!result) {
+        socket.emit('error', { message: 'Not enough staged players to form a valid match', code: 'INSUFFICIENT_PLAYERS' });
+        return;
+      }
+      socket.emit('hosted:pool_rebalanced', { groups: result });
+    });
+
+    // ── ludo:roll ─────────────────────────────────────────────────────────────
+    socket.on('ludo:roll', (data: { roomId: string; playerId: string }) => {
+      const room = gameStateManager.getRoom(data.roomId);
+      if (!room || room.state !== 'playing') {
+        socket.emit('error', { message: 'Game not in progress' }); return;
+      }
+
+      const gd     = room.gameData as LudoGameData;
+      if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
+      const result = gd.engine.rollDice(data.playerId);
+      if (typeof result === 'string') { socket.emit('error', { message: result }); return; }
+
+      const rolledDice = result.dice ?? (result.lastEvent?.type === 'rolled' ? result.lastEvent.dice : null);
+      gd.gameState = result;
+      gameStateManager.setGameData(data.roomId, gd);
+      // 🐛 room.currentTurn otherwise never moves off its initial 0 for
+      // this game (nothing else here calls switchTurn/setTurn) — and
+      // afk-timers.ts picks its target via room.players[room.currentTurn],
+      // so without this every AFK timer past the first turn would watch
+      // whoever's in seat 0 instead of whoever's turn it actually is.
+      gameStateManager.setTurn(data.roomId, gd.gameState.currentTurn);
+
+      ns.to(data.roomId).emit('ludo:phase', { name: 'roll_animation' });
+      ns.to(data.roomId).emit('ludo:rolled', {
+        playerId: data.playerId, dice: rolledDice, state: gd.engine.getState(),
+      });
+
+      if (result.movableTokens.length === 0) {
+        // No tokens to move — auto-pass after roll animation
+        setTimeout(() => {
+          ns.to(data.roomId).emit('ludo:phase', { name: 'roll_prompt' });
+        }, ANIM.ROLL + ANIM.SHOW_NUMBER);
+      } else {
+        // Delay choose_pawn until roll animation + show_number completes
+        setTimeout(() => {
+          ns.to(data.roomId).emit('ludo:phase', { name: 'choose_pawn' });
+        }, ANIM.ROLL + ANIM.SHOW_NUMBER);
+
+        if (gd.afkTimeoutEnabled) {
+          clearAfkTimer(data.roomId);
+          startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: gd.afkTimeoutMs, warnMs: gd.afkWarnMs });
+        }
+      }
+
+      if (result.gameOver) emitGameOver(data.roomId, result.winners[0], 'game_over');
+    });
+
+    // ── ludo:move ─────────────────────────────────────────────────────────────
+    socket.on('ludo:move', (data: { roomId: string; playerId: string; tokenId: string }) => {
+      const room = gameStateManager.getRoom(data.roomId);
+      if (!room || room.state !== 'playing') {
+        socket.emit('error', { message: 'Game not in progress' }); return;
+      }
+
+      const gd     = room.gameData as LudoGameData;
+      console.log(`[ludo:move] PRE-MOVE engine state: rolled=${gd.engine.getState().rolled}, dice=${gd.engine.getState().dice}, movable=${JSON.stringify(gd.engine.getState().movableTokens)}, currentTurn=${gd.engine.getState().currentTurn}`);
+      if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
+      const result = gd.engine.moveToken(data.playerId, data.tokenId);
+      if (typeof result === 'string') {
+        console.log(`[ludo:move] rejected: ${result} (rolled=${gd.gameState.rolled}, dice=${gd.gameState.dice}, movable=${JSON.stringify(gd.gameState.movableTokens)})`);
+        socket.emit('error', { message: result }); return;
+      }
+
+      console.log(`[ludo:move] token=${data.tokenId} result positions:`,
+        result.players.flatMap((p: any) => p.tokens.map((t: any) => `${t.id}:${t.position}`))
+      );
+
+      gd.gameState = result;
+      gameStateManager.setGameData(data.roomId, gd);
+      gameStateManager.setTurn(data.roomId, gd.gameState.currentTurn); // see ludo:roll for why
+
+      const hasCapture = result.lastEvent?.type === 'captured';
+
+      ns.to(data.roomId).emit('ludo:phase', { name: 'pawn_animate' });
+      ns.to(data.roomId).emit('ludo:moved', {
+        playerId: data.playerId, tokenId: data.tokenId,
+        state: gd.engine.getState(), hasCapture,
+      });
+
+      clearAfkTimer(data.roomId);
+
+      if (result.gameOver) {
+        setTimeout(() => emitGameOver(data.roomId, result.winners[0], 'game_over'), ANIM.PAWN_MOVE);
+        return;
+      }
+
+      // Wait for all animations that played before handing off to next player
+      const moveDelay    = ANIM.PAWN_MOVE;
+      const captureDelay = hasCapture ? ANIM.PAWN_CAPTURE : 0;
+      const totalDelay   = moveDelay + captureDelay + ANIM.TURN_HANDOFF;
+
+      setTimeout(() => {
+        ns.to(data.roomId).emit('ludo:phase', { name: 'roll_prompt' });
+        if (gd.afkTimeoutEnabled) {
+          startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: gd.afkTimeoutMs, warnMs: gd.afkWarnMs });
+        }
+      }, totalDelay);
+    });
+
+    registerBaseHandlers(socket, ns, GAME, emitGameOver, (_s, room) => {
+      const p = room.players.find((p: Player) => p.socketId === _s.id);
+      const gd = room.gameData as LudoGameData;
+      // state + rules mirror game:started, so a client that dropped and came
+      // back can rebuild the board from this alone (see LUDO_TENANT_INTEGRATION.md).
+      return { color: p?.color, state: gd.engine.getState(), rules: LUDO_RULES };
+    }, (socketId) => matchmaker.leaveQueueBySocketId(GAME, socketId), (room) => {
+      const gd = room.gameData as LudoGameData;
+      return { state: gd.engine.getState(), rules: LUDO_RULES };
+    });
+  });
+};

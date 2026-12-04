@@ -8,7 +8,9 @@ import { createGameRoom } from '../shared/multi/room-factory';
 import { getMatchConfig } from '../shared/game-configs';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
 import type { MatchGroup } from '@/lib/gaas/types';
-import { Connect4Engine, Board, Player as C4Player } from '../../game-engine-multi/Engines/Connect4Engine';
+import { initialState, DEFAULT_ROWS, DEFAULT_COLS, RULES_VERSION } from '@beta-gamer/connect4';
+import type { Cell, Disc } from '@beta-gamer/connect4';
+import { playMove } from './move';
 import { startAfkTimer, clearAfkTimer, AfkConfig } from '../shared/multi/afk-timers';
 import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
 import { publicPlayers } from '../shared/multi/seat-guards';
@@ -20,12 +22,13 @@ const DEFAULT_ELO = 1200;
 const DEFAULT_AFK_TIMEOUT_SEC = 90;
 const DEFAULT_AFK_WARN_SEC = 30;
 
+// Plain JSON only: the rules live in @beta-gamer/connect4 and work on { board, turn } (see ./move.ts),
+// so no engine instance is stored in room data or needs rebuilding after a Redis rehydrate.
 interface Connect4GameData extends BaseGameData {
-  engine: Connect4Engine;
-  board: Board;
-  currentPlayer: C4Player;
-  playerColors: { [playerId: string]: C4Player };
-  winner: C4Player | null;
+  board: Cell[];
+  currentPlayer: Disc;
+  playerColors: { [playerId: string]: Disc };
+  winner: Disc | null;
   winningCells: number[] | null;
   isDraw: boolean;
   lastMove: number | null;
@@ -80,12 +83,11 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
     matchGroups?: MatchGroup[],
   ) => {
     const [player, p2] = players;
-    const engine = new Connect4Engine();
+    const start = initialState();
 
     const initialGameData: Connect4GameData = {
-      engine,
-      board: engine.getBoard(),
-      currentPlayer: 'red',
+      board: start.board,
+      currentPlayer: start.turn,
       playerColors: { [player.id]: 'red', [p2.id]: 'yellow' },
       winner: null,
       winningCells: null,
@@ -116,11 +118,13 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
       players: publicPlayers(room.players),
       board: initialGameData.board,
       currentTurn: room.currentTurn,
-      rows: engine.getRows(),
-      cols: engine.getCols(),
+      rows: start.rows,
+      cols: start.cols,
       afkTimeoutEnabled,
       afkTimeoutSeconds,
       afkWarnSeconds,
+      // Additive: lets a client check its rules package against the server's (old apps ignore it).
+      rulesVersion: RULES_VERSION,
     };
     sockets[0]?.emit('game:started', { ...base, playerId: player.id, color: 'red' });
     sockets[1]?.emit('game:started', { ...base, playerId: p2.id, color: 'yellow' });
@@ -272,13 +276,11 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
       if (player.id !== data.playerId) { socket.emit('error', { message: 'Not your turn' }); return; }
 
       const gameData = room.gameData as Connect4GameData;
-      const engine = new Connect4Engine();
-      engine.loadState(gameData.board, gameData.currentPlayer);
-      const position = engine.dropPiece(data.column);
-      if (position === -1) { socket.emit('error', { message: 'Invalid move - column full or invalid' }); return; }
+      const result = playMove(gameData.board, gameData.currentPlayer, data.column);
+      if (!result) { socket.emit('error', { message: 'Invalid move - column full or invalid' }); return; }
+      const position = result.position;
 
-      const result = engine.checkWinner();
-      const newGameData: Connect4GameData = { ...gameData, engine, board: engine.getBoard(), currentPlayer: engine.getCurrentPlayer(), winner: result.winner, winningCells: result.winningCells, isDraw: result.isDraw, lastMove: position };
+      const newGameData: Connect4GameData = { ...gameData, board: result.board, currentPlayer: result.currentPlayer, winner: result.winner, winningCells: result.winningCells, isDraw: result.isDraw, lastMove: position };
       gameStateManager.updateGameState(data.roomId, newGameData, { column: data.column, position, playerId: data.playerId });
       gameStateManager.switchTurn(data.roomId);
 
@@ -386,16 +388,9 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
     registerBaseHandlers(socket, ns, GAME, emitGameOver, (_s, room) => {
       const gd = room.gameData as Connect4GameData;
       const pid = room.players.find((p: Player) => p.socketId === _s.id)?.id;
-      // Don't call methods on gd.engine directly — after a Redis
-      // rehydrate, gd.engine is a plain object (JSON.stringify strips
-      // class prototypes), so gd.engine.getRows/getCols would throw.
-      // game:move already never trusts the stored engine's methods either
-      // (it always does `new Connect4Engine(); engine.loadState(...)`) —
-      // mirroring that same defensive pattern here. Board dimensions are
-      // fixed constants (never customized per-room), so a fresh instance
-      // is exactly as correct as reading from a live one would've been.
-      const engine = new Connect4Engine();
-      return { color: gd.playerColors[pid ?? ''], rows: engine.getRows(), cols: engine.getCols() };
+      // Board dimensions are fixed (never customized per-room), so they come from the rules
+      // package, not from anything stored in the room.
+      return { color: gd.playerColors[pid ?? ''], rows: DEFAULT_ROWS, cols: DEFAULT_COLS, rulesVersion: RULES_VERSION };
     }, (socketId) => {
       matchmaker.leaveQueueBySocketId(GAME, socketId);
     });

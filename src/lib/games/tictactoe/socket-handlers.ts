@@ -7,7 +7,9 @@ import { buildMatchPayload, groupsFromPlayers } from '../shared/multi/group-util
 import { createGameRoom } from '../shared/multi/room-factory';
 import { getMatchConfig } from '../shared/game-configs';
 import type { MatchGroup } from '@/lib/gaas/types';
-import { TicTacToeEngine, Board, Player as TTTPlayer } from '../../game-engine-multi/Engines/TicTacToeEngine';
+import { initialState, RULES_VERSION } from '@beta-gamer/tictactoe';
+import type { Cell, Mark } from '@beta-gamer/tictactoe';
+import { playMove } from './move';
 import { startAfkTimer, clearAfkTimer, AfkConfig } from '../shared/multi/afk-timers';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
 import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
@@ -27,18 +29,14 @@ function generateRoomCode(): string {
 /**
  * TicTacToe room state — stored in gameData.
  *
- * Intentionally does NOT include the TicTacToeEngine instance. Engines are
- * class instances that can't be serialized (breaks Redis in Phase 2).
- * Recreate one locally at the start of any handler that needs it:
- *   const engine = new TicTacToeEngine();
- *   engine.loadState(gameData.board, gameData.currentPlayer);
- * This is the same pattern chess uses with FEN strings.
+ * Plain JSON only: the rules live in @beta-gamer/tictactoe and work on { board, turn }
+ * (see ./move.ts), so no engine instance is ever stored or needs rebuilding.
  */
 interface TicTacToeGameData extends BaseGameData {
-  board: Board;
-  currentPlayer: TTTPlayer;
-  playerMarks: { [playerId: string]: TTTPlayer };
-  winner: TTTPlayer | null;
+  board: Cell[];
+  currentPlayer: Mark;
+  playerMarks: { [playerId: string]: Mark };
+  winner: Mark | null;
   winningLine: number[] | null;
   isDraw: boolean;
   afkTimeoutEnabled: boolean;
@@ -74,9 +72,9 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
     afkWarnSeconds: number,
     matchGroups?: MatchGroup[],
   ) => {
-    const engine = new TicTacToeEngine();
+    const start = initialState();
     const initialGameData: TicTacToeGameData = {
-      board: engine.getBoard(), currentPlayer: 'X',
+      board: start.board, currentPlayer: start.turn,
       playerMarks: { [player.id]: 'X', [p2.id]: 'O' },
       winner: null, winningLine: null, isDraw: false,
       afkTimeoutEnabled, afkTimeoutSeconds, afkWarnSeconds, sessionId,
@@ -96,7 +94,7 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
       matchGroups,
     });
 
-    const base = { roomId: room.id, players: publicPlayers(room.players), board: initialGameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled, afkTimeoutSeconds, afkWarnSeconds };
+    const base = { roomId: room.id, players: publicPlayers(room.players), board: initialGameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled, afkTimeoutSeconds, afkWarnSeconds, rulesVersion: RULES_VERSION };
     socket.emit('game:started', { ...base, playerId: player.id, mark: 'X' });
     opponentSocket?.emit('game:started', { ...base, playerId: p2.id, mark: 'O' });
   };
@@ -348,16 +346,16 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
         const hostPlayer = room.players[0];
         const hostSocket = hostPlayer.socketId ? (ns.sockets.get(hostPlayer.socketId) ?? null) : null;
 
-        const engine = new TicTacToeEngine();
+        const start = initialState();
         const gameData: TicTacToeGameData = {
-          board: engine.getBoard(), currentPlayer: 'X',
+          board: start.board, currentPlayer: start.turn,
           playerMarks: { [hostPlayer.id]: 'X', [player2.id]: 'O' },
           winner: null, winningLine: null, isDraw: false,
           afkTimeoutEnabled: data.afkTimeoutEnabled !== false, afkTimeoutSeconds: DEFAULT_AFK_TIMEOUT_SEC, afkWarnSeconds: DEFAULT_AFK_WARN_SEC,
         };
         gameStateManager.setGameData(room.id, gameData);
 
-        const base = { roomId: room.id, players: publicPlayers(room.players), board: gameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled: data.afkTimeoutEnabled !== false, afkTimeoutSeconds: DEFAULT_AFK_TIMEOUT_SEC, afkWarnSeconds: DEFAULT_AFK_WARN_SEC };
+        const base = { roomId: room.id, players: publicPlayers(room.players), board: gameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled: data.afkTimeoutEnabled !== false, afkTimeoutSeconds: DEFAULT_AFK_TIMEOUT_SEC, afkWarnSeconds: DEFAULT_AFK_WARN_SEC, rulesVersion: RULES_VERSION };
         hostSocket?.emit('game:started', { ...base, playerId: hostPlayer.id, mark: 'X' });
         socket.emit('game:started', { ...base, playerId: player2.id, mark: 'O' });
 
@@ -418,12 +416,10 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
       if (player.id !== data.playerId) { socket.emit('error', { message: 'Not your turn' }); return; }
 
       const gameData = room.gameData as TicTacToeGameData;
-      const engine = new TicTacToeEngine();
-      engine.loadState(gameData.board, gameData.currentPlayer);
-      if (!engine.makeMove(data.position)) { socket.emit('error', { message: 'Invalid move' }); return; }
+      const result = playMove(gameData.board, gameData.currentPlayer, data.position);
+      if (!result) { socket.emit('error', { message: 'Invalid move' }); return; }
 
-      const result = engine.checkWinner();
-      const newGameData: TicTacToeGameData = { ...gameData, board: engine.getBoard(), currentPlayer: engine.getCurrentPlayer(), winner: result.winner, winningLine: result.winningLine, isDraw: result.isDraw };
+      const newGameData: TicTacToeGameData = { ...gameData, board: result.board, currentPlayer: result.currentPlayer, winner: result.winner, winningLine: result.winningLine, isDraw: result.isDraw };
       gameStateManager.updateGameState(data.roomId, newGameData, { position: data.position, mark: gameData.playerMarks[data.playerId], playerId: data.playerId });
       gameStateManager.switchTurn(data.roomId);
 
@@ -443,7 +439,7 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
     registerBaseHandlers(socket, ns, GAME, emitGameOver, (_s, room) => {
       const gd = room.gameData as TicTacToeGameData;
       const pid = room.players.find((p: Player) => p.socketId === _s.id)?.id;
-      return { mark: gd.playerMarks[pid ?? ''] ?? 'X' };
+      return { mark: gd.playerMarks[pid ?? ''] ?? 'X', rulesVersion: RULES_VERSION };
     }, (socketId) => {
       matchmaker.leaveQueueBySocketId(GAME, socketId);
     });

@@ -102,7 +102,7 @@ function assertSerializable(data: unknown, caller: string): void {
 
 // ── Rehydration revive registry ──────────────────────────────────────────
 //
-// A room's gameData can hold a live class instance (e.g. Connect4Engine)
+// A room's gameData can hold a live class instance (e.g. ArcheryEngine)
 // as long as the process never restarts — persistRoom() only ever sends a
 // JSON *copy* to Redis, it never touches the in-memory object, so within
 // one continuous process nothing here matters at all.
@@ -793,7 +793,7 @@ class MultiGameStateManager implements RoomStore {
   // if the window already elapsed while the process was down.
   //
   // ALSO restored: any game-specific class instance in gameData (e.g.
-  // Connect4Engine, LudoEngine), via the revive registry above. This was
+  // ArcheryEngine, LudoEngine), via the revive registry above. This was
   // added after discovering it the hard way — connect4/archery/chkobe/
   // ludo all store a live engine instance in gameData, which JSON.parse
   // here reduces to a plain object with no methods. Games whose move
@@ -816,7 +816,7 @@ class MultiGameStateManager implements RoomStore {
       const raw = await redis.get(roomKey(id)) as string | null;
       if (!raw) { await redis.sRem(roomsIndexKey(), id); continue; }
       const room = JSON.parse(raw) as GameRoom;
-      // Rebuild any game-specific class instances (e.g. Connect4Engine)
+      // Rebuild any game-specific class instances (e.g. ArcheryEngine)
       // BEFORE this room is stored back into the live Map — see the
       // "Rehydration revive registry" section above for why. A game that
       // never registered a reviver (nothing to revive, or the game
