@@ -8,18 +8,39 @@ import type { Mark, TttState } from '@beta-gamer/tictactoe';
 
 export type Level = 'easy' | 'unbeatable';
 
-/** Score for `me` with `state` on the board and `mover` to play: +1 win, 0 draw, -1 loss, quicker wins score higher. */
-function score(state: TttState, me: Mark, depth: number): number {
+/** A position as a cache key. */
+function keyOf(state: TttState): string {
+  return state.turn + state.board.map((c) => c ?? '.').join('');
+}
+
+/**
+ * Score for `me` with `state` on the board and `mover` to play: +1 win, 0 draw, -1 loss, quicker wins score higher.
+ *
+ * `memo` caches scores for the one decision being made. That is exact, not an approximation: within one decision every
+ * move adds exactly one mark, so a position always sits at the same `depth`, and its score cannot depend on how it was
+ * reached. Tic-tac-toe has only about 5,500 distinct positions, but without the cache the same ones were re-scored
+ * hundreds of thousands of times (about 550,000 calls for the first move).
+ */
+function score(state: TttState, me: Mark, depth: number, memo: Map<string, number>): number {
+  const key = keyOf(state);
+  const cached = memo.get(key);
+  if (cached !== undefined) return cached;
+
   const s = status(state);
-  if (s.over) return s.winner === null ? 0 : s.winner === me ? 10 - depth : depth - 10;
+  if (s.over) {
+    const v = s.winner === null ? 0 : s.winner === me ? 10 - depth : depth - 10;
+    memo.set(key, v);
+    return v;
+  }
   const maximizing = state.turn === me;
   let best = maximizing ? -Infinity : Infinity;
   for (const move of legalMoves(state)) {
     const r = applyMove(state, move);
     if (!r.ok) continue;
-    const v = score(r.state, me, depth + 1);
+    const v = score(r.state, me, depth + 1, memo);
     best = maximizing ? Math.max(best, v) : Math.min(best, v);
   }
+  memo.set(key, best);
   return best;
 }
 
@@ -32,12 +53,13 @@ export function chooseMove(state: TttState, level: Level, rng: () => number): nu
   if (level === 'easy') return pick(moves).cell;
 
   const me = state.turn;
+  const memo = new Map<string, number>();
   let bestScore = -Infinity;
   let best: number[] = [];
   for (const move of moves) {
     const r = applyMove(state, move);
     if (!r.ok) continue;
-    const v = score(r.state, me, 1);
+    const v = score(r.state, me, 1, memo);
     if (v > bestScore) { bestScore = v; best = [move.cell]; }
     else if (v === bestScore) best.push(move.cell);
   }
