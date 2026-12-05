@@ -1,0 +1,47 @@
+# @beta-gamer/chkobe: status
+
+Written 4 Dec 2026. Read this first if you are continuing the work.
+
+## What is done (all "ran")
+
+- The package: `canPlay`, `legalPlays`, `mustDeclareCheck`, `applyPlay`, `drawPlan`, `applyDraw`, `applyPenalty`, `declareCheck`, `removePlayer`, `isChkobeTable`, the `Chkobe` class, the shipped `CHKOBE_RULES`, `RULES_VERSION`. Pure, no dependencies, plain JSON. It typechecks (`tsc --noEmit`).
+- **Differential test** (`test/differential.test.ts`): 840 random games on seven rule sets are played on the ORIGINAL engine (`reference/`), and after every step (plays, draws, "check", penalties, a player leaving, and batches of refused moves) the package's table equals the original's, and so does every answer. Five deliberate bugs put into the package were each caught.
+- 35 hand-written scenario tests (`test/rules.test.ts`) and 313 vector tests (`vectors/chkobe.json`, 312 cases recorded from the original engine, so they do not depend on this package).
+- **Server wired** (in the server repo): `ChkobeEngine` no longer contains table rules. It keeps the deck, hands, shuffles and bot bias, and calls this package for everything else. `src/lib/games/chkobe/rules.ts` re-exports the package. `test/chkobe-engine.test.ts` runs the new engine and the original side by side with identical random numbers and requires the whole hidden state (deck, every hand, discard pile, teams) to be identical after every step, over 280 games including bots with bias on. Four deliberate bugs in the wrapper were each caught.
+- `rulesVersion` is sent in `game:started` and in the reconnect payload (extra field; old apps ignore it).
+
+## Not run (needs network or other repos)
+
+- `pnpm install`, the `tsup` build (so the exports map and the global script bundle are untested), the Metro smoke test, `next build`, the rest of the server test suite (it needs `socket.io`, `jsonwebtoken`, `uuid` and `next`, which were not installed), and a live game. The handler change is checked only by a typecheck.
+- No client uses the package yet (the Expo app and the SDK frontends were not touched).
+
+## Decisions and differences from the packages guide
+
+- **Boundary.** The guide said the package should cover plays on public state, with draws, shuffles and the check penalty staying on the server. That is what is here, plus the *table effect* of a draw, a penalty and a player leaving (turn order, pickups, hand counts), which need no hidden information.
+- **Player limits (open decision D4).** `CHKOBE_RULES` said 4 to 8 players while the matchmaker config and the docs say 2 to 4. The package uses 2 to 4 (`CHKOBE_MIN_PLAYERS`, `CHKOBE_MAX_PLAYERS`, matching the match config). Nothing in the server read the old values, but the `rules` object sent in `game:started` now says 2 and 4. A test fails if the config and the package disagree. If the owner meant something else, change it in one place.
+- **Moves after the game is over** are now refused (`game_over`). The original engine kept accepting them; the handler already blocks them.
+- **A table is its own type** (`ChkobeTable`, the server's `publicState` minus hands). The server's full state type (with decks and hands) stays in the server.
+- `weighted_score` is supported, but only if the caller passes every hand (`hands`); otherwise `applyPlay` answers `hands_required`. The server always passes them.
+
+## Server integration notes
+
+- Done as described above. The wrapper is `src/lib/games/chkobe/ChkobeEngine.ts`; to see exactly what stayed on the server, read what is NOT delegated: `initState` (dealing), `drawFromDeck`, `drawFavorable`, `findFavorableCardIndex`, `reshuffleDeck`, `getPublicState`.
+- The `reference/` folder holds the original engine (sha256 of the original files is in `reference/README.md`). Keep it until the package has been in production for a while, then delete it with the two differential tests.
+- Hand-off for the Expo app: use `legalPlays(publicState, myHand, myId)` to grey out cards and `applyPlay` for an instant play; keep the server answer as the truth (roll back on `error`). Never try to predict a draw. The app also needs to send `declareCheck: true` when `mustDeclareCheck` says so.
+
+## Observed, not changed
+
+These come from the original engine, are verified by running it, and are reproduced exactly (the differential test would fail otherwise). Each is a rules question for the owner, not a package bug.
+
+1. **A joker can be played onto a pickup you owe, and nothing happens to the pickup.** With the shipped rules, if a 7 makes you owe 2 cards you can still play a joker (it is wild). The pickup stays at 2 (it is not stacked, not cleared, and the joker's own 4 is not added) and it is still your turn, so a player holding jokers can dump them one after another before finally drawing. There is a test that pins this.
+2. **In `last_standing` a finished player is not skipped.** Turn order ignores who has finished, so a player with 0 cards still gets turns and has to draw. Shipped rules use `first_empty`, so this does not affect live games.
+3. **Removing a player who is not on turn can leave a pickup aimed at a seat that no longer exists**, after which the original engine's `canPlay` throws. The server only ever removes the player on turn (the AFK timer), so this cannot happen today; the differential test only removes the player on turn for that reason. The package returns `false` instead of throwing.
+4. A draw always ends the turn, even if the card drawn could be played.
+5. The check penalty is held in the handler (`pendingCheckPenalty`); if the player draws instead of playing, it stays pending until their next play.
+
+## Next steps
+
+1. Owner: confirm the player limits (D4) and decide on items 1 and 2 above.
+2. `pnpm install`, then `pnpm -r test`, `pnpm build` for this package, and play one live game of chkobe on the server.
+3. Client work (Expo app, web client): highlight with `legalPlays`, predict plays with `applyPlay`, roll back on error.
+4. License decision (D1) before publishing.
