@@ -15,6 +15,7 @@ import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPa
 import type { GameType, MatchGroup } from '../../gaas/types';
 import { ChkobeEngine, ChkobeGameState, Suit } from './ChkobeEngine';
 import { CHKOBE_RULES } from './rules';
+import { RULES_VERSION } from '@beta-gamer/chkobe';
 import type { BotBiasMap } from '../shared/bot-bias';
 
 const GAME: GameType = 'chkobe';
@@ -171,6 +172,8 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
         publicState: engine.getPublicState(players[i].id),
         rules: CHKOBE_RULES,
         turnDirection: CHKOBE_RULES.turnDirection,
+        // Additive: lets a client check its @beta-gamer/chkobe against the server's (old apps ignore it).
+        rulesVersion: RULES_VERSION,
       });
     });
   };
@@ -558,6 +561,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
         publicState: gd.engine.getPublicState(playerId),
         rules: CHKOBE_RULES,
         turnDirection: CHKOBE_RULES.turnDirection,
+        rulesVersion: RULES_VERSION,
       };
     }, (socketId) => matchmaker.leaveQueueBySocketId(GAME, socketId), (room) => {
       // getPublicState() with no player id shows every hand as hidden (only a hand count), so a viewer sees the table

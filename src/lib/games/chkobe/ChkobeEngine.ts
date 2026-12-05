@@ -1,21 +1,17 @@
-import { ChkobeRules, WinCondition } from './rules';
-import { playerTeam, isTeamFinished, resolveWinnersByScore } from '../../game-engine-multi/teams';
+/**
+ * The server side of a Chkobe game: it owns everything hidden (the deck, every hand, the shuffles, which card a draw
+ * produces, bot bias). All the table rules (which cards can be played, what a card does, pickups, skips, turn order,
+ * the win conditions, leaving the game) live in @beta-gamer/chkobe and are called from here, the same code clients run.
+ * Do not add table rules to this file.
+ */
+import {
+  applyPlay, canPlay as tableCanPlay, declareCheck as tableDeclareCheck, drawPlan, removePlayer as tableRemovePlayer, applyDraw,
+} from '@beta-gamer/chkobe';
+import type { Card, ChkobeTable, PendingPickup, Rank, Suit } from '@beta-gamer/chkobe';
+import type { ChkobeRules } from './rules';
 import { BotBiasMap, favorableOutcomeProbability } from '../shared/bot-bias';
 
-export type Suit = 'hearts' | 'diamonds' | 'spades' | 'clubs';
-export type Rank = '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A';
-
-export interface Card {
-  id: string;
-  rank: Rank | 'JOKER';
-  suit: Suit | 'red' | 'black'; // jokers use red/black
-  isJoker: boolean;
-}
-
-export interface PendingPickup {
-  total: number;
-  targetPlayerIndex: number;
-}
+export type { Card, PendingPickup, Rank, Suit };
 
 export interface PlayerState {
   id: string;
@@ -122,45 +118,42 @@ export class ChkobeEngine {
 
   topCard(): Card { return this.state.discardPile[this.state.discardPile.length - 1]; }
 
-  canPlay(card: Card, playerId: string): boolean {
+  /** The public table (what every player may see), built from the full state. */
+  private table(): ChkobeTable {
     const s = this.state;
-    const player = s.players[s.currentTurn];
-    if (player.id !== playerId) return false;
+    return {
+      discardPile: s.discardPile,
+      deckCount: s.deck.length,
+      currentTurn: s.currentTurn,
+      activeSuit: s.activeSuit,
+      pendingPickup: s.pendingPickup,
+      finishedPlayers: s.finishedPlayers,
+      gameOver: s.gameOver,
+      winners: s.winners,
+      players: s.players.map(p => ({ id: p.id, handCount: p.hand.length, declaredCheck: p.declaredCheck, position: p.position })),
+    };
+  }
 
-    const top = this.topCard();
-    const { matchRules, specialCards, suitRules } = this.rules;
-
-    // Wild joker can always be played
-    if (card.isJoker && specialCards['JOKER']?.wild) return true;
-
-    // wildRanks — playable on any card (e.g. J)
-    if (this.rules.wildRanks?.includes(card.rank as string) && !s.pendingPickup) return true;
-
-    // If there's a pending pickup, only stackable/counter/passer cards are allowed
-    if (s.pendingPickup) {
-      const topRule = specialCards[top.rank];
-      if (!topRule?.stackable) return false;
-      const allowed = [
-        ...(topRule.stackableWith ?? []),
-        ...(topRule.counters ?? []),
-        ...(topRule.passers ?? []),
-      ];
-      return allowed.includes(card.rank);
+  /** Copies the package's answer for the public fields back into the full state (hands and the deck stay ours). */
+  private commit(next: ChkobeTable): void {
+    const s = this.state;
+    s.discardPile = next.discardPile;
+    s.currentTurn = next.currentTurn;
+    s.activeSuit = next.activeSuit;
+    s.pendingPickup = next.pendingPickup;
+    s.finishedPlayers = next.finishedPlayers;
+    s.gameOver = next.gameOver;
+    s.winners = next.winners;
+    for (const p of s.players) {
+      const t = next.players.find(tp => tp.id === p.id);
+      if (!t) continue;
+      p.declaredCheck = t.declaredCheck;
+      p.position = t.position;
     }
+  }
 
-    // Active suit (after J change_suit)
-    const effectiveSuit = s.activeSuit ?? (top.isJoker
-      ? (top.suit === 'red' ? suitRules.JOKER_RED : suitRules.JOKER_BLACK)
-      : [top.suit as Suit]);
-
-    const suitMatch = Array.isArray(effectiveSuit)
-      ? effectiveSuit.includes(card.suit as Suit)
-      : card.suit === effectiveSuit;
-
-    if (matchRules.canMatchBySuit && suitMatch) return true;
-    if (matchRules.canMatchByRank && card.rank === top.rank) return true;
-
-    return false;
+  canPlay(card: Card, playerId: string): boolean {
+    return tableCanPlay(this.table(), card, playerId, this.rules);
   }
 
   /** Play a card. Returns an error string or null on success. */
@@ -175,86 +168,57 @@ export class ChkobeEngine {
     if (cardIdx === -1) return 'Card not in hand';
 
     const card = player.hand[cardIdx];
-    if (!this.canPlay(card, playerId)) return 'Invalid card';
+    // Only the weighted_score win condition reads hands, and it needs them as they will be once this card has gone.
+    const hands = this.rules.winCondition === 'weighted_score'
+      ? Object.fromEntries(s.players.map(p => [p.id, p.id === playerId ? p.hand.filter(c => c.id !== cardId) : p.hand]))
+      : undefined;
 
-    // Remove from hand
+    const result = applyPlay(this.table(), { playerId, card, declaredSuit }, this.rules, { groups: this.groups, hands });
+    if (!result.ok) return result.reason === 'invalid_card' ? 'Invalid card' : result.reason === 'game_over' ? 'Game is over' : 'Invalid move';
+
     player.hand.splice(cardIdx, 1);
-    s.discardPile.push(card);
-    s.activeSuit = null;
-
-    const rule = this.rules.specialCards[card.rank];
-
-    // Handle pending pickup interactions
-    if (s.pendingPickup) {
-      const top = s.discardPile[s.discardPile.length - 2]; // card before this one
-      const topRule = this.rules.specialCards[top.rank];
-
-      if (topRule?.counters?.includes(card.rank)) {
-        // Nullify the pickup
-        s.pendingPickup = null;
-      } else if (topRule?.passers?.includes(card.rank)) {
-        // Redirect to next player without adding
-        s.pendingPickup.targetPlayerIndex = this.nextActiveIndex(s.currentTurn);
-      } else if (topRule?.stackableWith?.includes(card.rank) && rule?.action === 'draw') {
-        // Stack — add to total
-        s.pendingPickup.total += rule.amount ?? 0;
-        s.pendingPickup.targetPlayerIndex = this.nextActiveIndex(s.currentTurn);
-      }
-    } else if (rule) {
-      if (rule.action === 'draw') {
-        s.pendingPickup = {
-          total: rule.amount ?? 0,
-          targetPlayerIndex: this.nextActiveIndex(s.currentTurn),
-        };
-      } else if (rule.action === 'change_suit') {
-        s.activeSuit = declaredSuit ?? null;
-      }
-    }
-
-    // Check win condition for this player
-    if (player.hand.length === 0) {
-      this.handlePlayerFinished(playerIdx);
-      if (s.gameOver) return null;
-    }
-
-    // Advance turn
-    this.advanceTurn(card, rule);
+    this.commit(result.table);
     return null;
   }
 
   /** Draw card(s) when no valid play. Returns drawn cards or error. */
   drawCards(playerId: string): { drawn: Card[]; skipped: boolean } | string {
     const s = this.state;
-    const playerIdx = s.players.findIndex(p => p.id === playerId);
-    if (playerIdx === -1) return 'Player not found';
-    if (playerIdx !== s.currentTurn) return 'Not your turn';
+    const plan = drawPlan(this.table(), playerId, this.rules);
+    if (!plan.ok) return plan.reason === 'player_not_found' ? 'Player not found' : plan.reason === 'not_your_turn' ? 'Not your turn' : 'Game is over';
 
-    const player = s.players[playerIdx];
+    const before = this.table();
+    const pileBefore = s.discardPile.length;
+    const player = s.players[s.currentTurn];
 
-    // If there's a pending pickup targeting this player, they must absorb it
-    if (s.pendingPickup && s.pendingPickup.targetPlayerIndex === playerIdx) {
-      const drawn = this.drawFromDeck(player, s.pendingPickup.total);
-      s.pendingPickup = null;
-      this.nextTurn();
-      return { drawn, skipped: true };
+    let drawn: Card[];
+    if (plan.kind === 'pickup') {
+      // A pending pickup targeting this player must be absorbed — pure random on purpose (a forced punishment
+      // must not get quietly undone by luck).
+      drawn = this.drawFromDeck(player, plan.count);
+    } else {
+      // Normal (voluntary) draw — draw drawOnNoMatch cards and skip. The
+      // only draw path that's ever bias-eligible: this one is a routine
+      // "nothing to play" action, not a penalty like the pending-pickup
+      // absorb above or applyCheckPenalty below — those stay pure random on
+      // purpose, so a forced punishment can't quietly get undone by luck.
+      drawn = this.drawFavorable(player, plan.count, playerId);
     }
 
-    // Normal (voluntary) draw — draw drawOnNoMatch cards and skip. The
-    // only draw path that's ever bias-eligible: this one is a routine
-    // "nothing to play" action, not a penalty like the pending-pickup
-    // absorb above or applyCheckPenalty below — those stay pure random on
-    // purpose, so a forced punishment can't quietly get undone by luck.
-    const drawn = this.drawFavorable(player, this.rules.drawOnNoMatch, playerId);
-    this.nextTurn();
+    // The package settles what the draw did to the table (pickup cleared, turn passed); the cards themselves are ours.
+    const result = applyDraw(before, playerId, drawn.length, this.rules, { reshuffled: s.discardPile.length < pileBefore, deckCount: s.deck.length });
+    if (result.ok) {
+      s.pendingPickup = result.table.pendingPickup;
+      s.currentTurn = result.table.currentTurn;
+    }
     return { drawn, skipped: true };
   }
 
   /** Declare "check" when playing second-to-last card */
   declareCheck(playerId: string): string | null {
-    const player = this.state.players.find(p => p.id === playerId);
-    if (!player) return 'Player not found';
-    if (player.hand.length !== 1) return 'Check can only be declared with 1 card remaining';
-    player.declaredCheck = true;
+    const result = tableDeclareCheck(this.table(), playerId);
+    if (!result.ok) return result.reason === 'player_not_found' ? 'Player not found' : 'Check can only be declared with 1 card remaining';
+    this.commit(result.table);
     return null;
   }
 
@@ -331,86 +295,14 @@ export class ChkobeEngine {
     s.discardPile = [top];
   }
 
-  private dirOffset(from: number, offset: number): number {
-    const dir = this.rules.turnDirection === 'counter_clockwise' ? -1 : 1;
-    const total = this.state.players.length;
-    return ((from + dir * offset) % total + total) % total;
-  }
-
-  private nextActiveIndex(from: number): number {
-    return this.dirOffset(from, 1);
-  }
-
-  private advanceTurn(card: Card, rule?: { action: string } | undefined): void {
-    const s = this.state;
-    if (rule?.action === 'skip' && !s.pendingPickup) {
-      // Skip next player — advance by 2
-      s.currentTurn = this.dirOffset(s.currentTurn, 2);
-    } else if (s.pendingPickup) {
-      // Jump to the pickup target
-      s.currentTurn = s.pendingPickup.targetPlayerIndex;
-    } else {
-      this.nextTurn();
-    }
-  }
-
-  private nextTurn(): void {
-    this.state.currentTurn = this.dirOffset(this.state.currentTurn, 1);
-  }
-
-  private handlePlayerFinished(playerIdx: number): void {
-    const s = this.state;
-    const player = s.players[playerIdx];
-    player.position = s.finishedPlayers.length + 1;
-    s.finishedPlayers.push(player.id);
-
-    const finishedSet = new Set(s.finishedPlayers);
-    const team = playerTeam(this.groups, player.id);
-
-    if (this.rules.winCondition === 'first_empty') {
-      // Any teammate empties hand → whole team wins
-      s.gameOver = true;
-      s.winners = team;
-      return;
-    }
-
-    if (this.rules.winCondition === 'last_standing') {
-      // Team wins only when ALL members finished
-      if (!isTeamFinished(this.groups, player.id, finishedSet)) return;
-      const remaining = s.players.filter(p => p.hand.length > 0);
-      if (remaining.length <= 1) {
-        if (remaining.length === 1) {
-          remaining[0].position = s.players.length;
-          s.finishedPlayers.push(remaining[0].id);
-        }
-        s.gameOver = true;
-        s.winners = [...s.finishedPlayers];
-      }
-      return;
-    }
-
-    if (this.rules.winCondition === 'weighted_score') {
-      const weights = this.rules.cardWeights;
-      const getWeight = (c: Card) => weights[c.rank] ?? weights['default'] ?? 1;
-      const handWeight = (id: string) => {
-        const p = s.players.find(pl => pl.id === id);
-        return p ? p.hand.reduce((sum, c) => sum + getWeight(c), 0) : 0;
-      };
-      s.gameOver = true;
-      // Lower combined hand weight = better rank; negate so resolveWinnersByScore picks lowest
-      s.winners = resolveWinnersByScore(this.groups, id => -handWeight(id));
-    }
-  }
-
   /**
    * Remove a player entirely (AFK forfeit) — splices them out of the
    * rotation and out of their team, so `last_standing`'s "every teammate
    * finished" check never ends up waiting forever on someone who's gone.
-   * Resolves the new currentTurn (and pendingPickup target) by player ID
-   * rather than shifting indices by hand — turnDirection can run either
-   * way, so re-deriving the correct wrap-around index inline would just
-   * duplicate dirOffset()'s own math and risk getting it wrong for one
-   * direction. Only the current player can ever be AFK'd (see
+   * The table side (who moves next, resolved by player ID so it wraps
+   * correctly in either turn direction; the lapsed pickup; the teams) is
+   * removePlayer() in @beta-gamer/chkobe; this method only removes the
+   * hand with the player. Only the current player can ever be AFK'd (see
    * afk-timers.ts), so any pending pickup they owed lapses with them.
    */
   removePlayer(playerId: string): void {
@@ -418,18 +310,15 @@ export class ChkobeEngine {
     const idx = s.players.findIndex(p => p.id === playerId);
     if (idx === -1) return;
 
-    const wasCurrent = idx === s.currentTurn;
-    const nextId = s.players[wasCurrent ? this.nextActiveIndex(s.currentTurn) : s.currentTurn].id;
+    const out = tableRemovePlayer(this.table(), this.groups, playerId, this.rules);
 
     s.players.splice(idx, 1);
-    for (const team of this.groups) {
-      const ti = team.indexOf(playerId);
-      if (ti !== -1) team.splice(ti, 1);
-    }
+    // Teams are updated in place: the room holds the same arrays.
+    this.groups.forEach((team, i) => { team.length = 0; team.push(...out.groups[i]); });
     if (s.players.length === 0) return;
 
-    s.currentTurn = s.players.findIndex(p => p.id === nextId);
-    if (wasCurrent) s.pendingPickup = null;
+    s.currentTurn = out.table.currentTurn;
+    s.pendingPickup = out.table.pendingPickup;
   }
 
   loadState(state: ChkobeGameState): void { this.state = state; }
