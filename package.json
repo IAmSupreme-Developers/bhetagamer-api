@@ -6,7 +6,7 @@
     "dev": "cross-env NODE_ENV=development npx tsx --env-file .env server.ts",
     "build": "next build",
     "start": "cross-env NODE_ENV=production tsx --env-file .env server.ts",
-    "test": "tsx --test --test-force-exit test/*.test.ts && pnpm test:packages",
+    "test": "tsx --env-file .env --test --test-force-exit test/*.test.ts && pnpm test:packages",
     "test:packages": "tsx --test packages/*/test/*.test.ts",
     "gen-key": "node -e \"console.log('bg_live_'+require('crypto').randomBytes(24).toString('hex'))\""
   },

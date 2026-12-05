@@ -50,15 +50,7 @@ next-env.d.ts
 /packages/react-connect4/node_modules
 /packages/react-tictactoe/node_modules
 /packages/react-ui/node_modules
-/packages/react-tictactoe/node_modules
-/.kiro
-/OSVP
-/packages/react-native-checkers/node_modules
-/packages/react-native-chess/node_modules
-/packages/react-native-chkobe/node_modules
-/packages/react-native-connect4/node_modules
-/packages/react-native-tictactoe/node_modules
-/packages/react-native-ui/node_modules
+/packagecd ludo
 LIS-SDLC.md
 LIS-SystemDesign.md
 LIS-Blueprint.md

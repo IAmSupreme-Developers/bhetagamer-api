@@ -13,8 +13,8 @@ import { getMatchConfig, getAfkConfig } from '../shared/game-configs';
 import socketEventbus from '@/lib/socket/eventbus';
 import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPayload, HostedCreateTicketPayload, HostedAddPlayerPayload, HostedPromoteTicketPayload } from '@/lib/socket/eventbus';
 import type { GameType, MatchGroup, MatchPlayer } from '../../gaas/types';
-import { LudoEngine, LudoGameState } from './LudoEngine';
-import { LUDO_RULES, LUDO_COLORS, LudoColor } from './rules';
+import { LudoGameState, startState, rollAction, moveAction, removeAction, migrateLegacyGameData } from './actions';
+import { LUDO_RULES, LUDO_COLORS, LudoColor, LudoRules } from './rules';
 import type { BotBiasMap } from '../shared/bot-bias';
 
 const GAME: GameType = 'ludo';
@@ -48,8 +48,8 @@ function resolveRoomAfkConfig(sockets: (Socket | null | undefined)[]): { timeout
  * Per-player bot difficulty/elo for this room, straight from each socket's
  * own verified session (see session-auth.ts's botSecret check) — nothing
  * to do with the JWT roster. A room with no bots yields {} here, meaning
- * every roll stays plain Math.random() (see LudoEngine.pickFavorableDice's
- * own early-outs for the same guarantee from the engine side).
+ * every roll stays plain Math.random() (see dice.ts's chooseDie
+ * for the same guarantee from the dice side).
  */
 function resolveBotBias(sockets: (Socket | null | undefined)[]): BotBiasMap {
   const bias: BotBiasMap = {};
@@ -74,8 +74,12 @@ const ANIM = {
 } as const;
 
 interface LudoGameData extends BaseGameData {
-  engine:    LudoEngine;
+  /** THE game state, in the wire shape clients receive. Every roll/move/removal reads it, runs it through
+   *  @beta-gamer/ludo (see actions.ts) and replaces it. There is no engine object: gameData is plain JSON. */
   gameState: LudoGameState;
+  /** The rules the room started with. Optional only for rooms persisted before this field existed
+   *  (the revive below fills it in); read it through rulesOf(). */
+  rules?:    LudoRules;
   /** Resolved once per room by resolveRoomAfkConfig — see that
    *  function's own docstring for why this exists and where it's set.
    *  Non-optional: startGame always sets these; every later
@@ -92,30 +96,14 @@ interface LudoGameData extends BaseGameData {
   botBias: BotBiasMap;
 }
 
-// Rebuilds a live LudoEngine after a Redis rehydrate — see the
-// "Rehydration revive registry" section in GameStateManager.ts for why
-// this exists and why it's registered here at module scope, not inside
-// initializeLudoHandlers (must run before rehydrateGameState(), and
-// server.ts imports this module before calling that).
-//
-// Uses dead.rules (whatever rules the room actually started with —
-// LUDO_RULES_CLASSIC/FAST/TRAINING are all different objects, so this
-// must NOT just hardcode the LUDO_RULES default) and gd.gameState (the
-// plain mirror this file already keeps synced after every mutation).
-// Colors aren't passed to the constructor — loadState() below replaces
-// `state` (including each player's color) wholesale immediately after,
-// so whatever the constructor computes for colors is thrown away anyway.
-registerGameDataRevive(GAME, (gameData, room) => {
-  const gd = gameData as LudoGameData;
-  const dead: any = gd.engine;
-  if (!dead || typeof dead.getState === 'function') return;
-  // botBias comes from gd itself (persisted at startGame time), not from
-  // sockets — sockets aren't necessarily connected yet at rehydrate time,
-  // same reasoning as afkTimeoutMs/afkWarnMs above.
-  const engine = new LudoEngine(dead.rules, room.players.map(p => p.id), undefined, gd.botBias);
-  engine.loadState(gd.gameState); // also derives finishedCount — see LudoEngine.loadState
-  gd.engine = engine;
-});
+const rulesOf = (gd: LudoGameData): LudoRules => gd.rules ?? LUDO_RULES;
+
+// Redis rehydrate. gameData is now plain JSON (gameState + rules), so there is nothing to rebuild. This only
+// migrates a room persisted by the previous version, whose gameData still carried a serialized `engine`
+// object: keep the rules it started with (dead.rules, e.g. not necessarily LUDO_RULES) and drop the rest;
+// gd.gameState was always kept in sync with it. Registered at module scope, before rehydrateGameState() runs
+// (server.ts imports this module first) — see "Rehydration revive registry" in GameStateManager.ts.
+registerGameDataRevive(GAME, (gameData) => migrateLegacyGameData(gameData));
 
 function generateRoomCode(): string {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -162,15 +150,20 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     }
 
     // 🐛 gameStateManager.handlePlayerQuit only touches room-level
-    // bookkeeping (room.players/room.currentTurn) — LudoEngine keeps its
-    // OWN internal players/currentTurn that every roll/move actually reads
-    // from. Without also calling removePlayer here, the engine keeps the
+    // bookkeeping (room.players/room.currentTurn) — the game state keeps its
+    // OWN players/currentTurn that every roll/move actually reads
+    // from. Without also removing the player from it here, the game keeps the
     // AFK'd player in rotation forever (nobody ever moves on their
     // behalf again), so the next real player's rolls get rejected as
     // "Not your turn" and they'd get wrongly AFK'd too.
     const gd = room!.gameData as LudoGameData;
-    gd.engine.removePlayer(loserId);
-    gd.gameState = gd.engine.getState();
+    const removed = removeAction(gd.gameState, loserId, rulesOf(gd));
+    if (!removed.ok) {
+      // Unreachable unless the stored state is corrupt; end the game cleanly rather than leave it stuck.
+      emitGameOver(roomId, undefined, 'afk_timeout');
+      return;
+    }
+    gd.gameState = removed.state;
     gameStateManager.handlePlayerQuit(loserId);
     gameStateManager.setTurn(roomId, gd.gameState.currentTurn);
 
@@ -195,14 +188,13 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     players.forEach((p, i) => { p.color = colors[i]; });
 
     const botBias   = resolveBotBias(sockets);
-    const engine    = new LudoEngine(LUDO_RULES, players.map(p => p.id), colors, botBias);
-    const gameState = engine.getState();
+    const gameState = startState(players.map(p => p.id), colors, LUDO_RULES);
     const afkConfig = resolveRoomAfkConfig(sockets);
 
     const { room } = createGameRoom({
       game: GAME, players, sockets, groups,
       namespace: ns, sessionId,
-      initialGameData: { engine, gameState, afkTimeoutMs: afkConfig.timeoutMs, afkWarnMs: afkConfig.warnMs, botBias },
+      initialGameData: { gameState, rules: LUDO_RULES, afkTimeoutMs: afkConfig.timeoutMs, afkWarnMs: afkConfig.warnMs, botBias },
       afk: afkTimeoutEnabled
         ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: { timeoutMs: afkConfig.timeoutMs, warnMs: afkConfig.warnMs } }
         : undefined,
@@ -526,8 +518,9 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
 
       const gd     = room.gameData as LudoGameData;
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
-      const result = gd.engine.rollDice(data.playerId);
-      if (typeof result === 'string') { socket.emit('error', { message: result }); return; }
+      const rolled = rollAction(gd.gameState, data.playerId, rulesOf(gd), gd.botBias);
+      if (!rolled.ok) { socket.emit('error', { message: rolled.error }); return; }
+      const result = rolled.state;
 
       const rolledDice = result.dice ?? (result.lastEvent?.type === 'rolled' ? result.lastEvent.dice : null);
       gd.gameState = result;
@@ -541,7 +534,7 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
 
       ns.to(data.roomId).emit('ludo:phase', { name: 'roll_animation' });
       ns.to(data.roomId).emit('ludo:rolled', {
-        playerId: data.playerId, dice: rolledDice, state: gd.engine.getState(),
+        playerId: data.playerId, dice: rolledDice, state: gd.gameState,
       });
 
       if (result.movableTokens.length === 0) {
@@ -572,13 +565,14 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       }
 
       const gd     = room.gameData as LudoGameData;
-      console.log(`[ludo:move] PRE-MOVE engine state: rolled=${gd.engine.getState().rolled}, dice=${gd.engine.getState().dice}, movable=${JSON.stringify(gd.engine.getState().movableTokens)}, currentTurn=${gd.engine.getState().currentTurn}`);
+      console.log(`[ludo:move] PRE-MOVE state: rolled=${gd.gameState.rolled}, dice=${gd.gameState.dice}, movable=${JSON.stringify(gd.gameState.movableTokens)}, currentTurn=${gd.gameState.currentTurn}`);
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
-      const result = gd.engine.moveToken(data.playerId, data.tokenId);
-      if (typeof result === 'string') {
-        console.log(`[ludo:move] rejected: ${result} (rolled=${gd.gameState.rolled}, dice=${gd.gameState.dice}, movable=${JSON.stringify(gd.gameState.movableTokens)})`);
-        socket.emit('error', { message: result }); return;
+      const moved = moveAction(gd.gameState, data.playerId, data.tokenId, rulesOf(gd));
+      if (!moved.ok) {
+        console.log(`[ludo:move] rejected: ${moved.error} (rolled=${gd.gameState.rolled}, dice=${gd.gameState.dice}, movable=${JSON.stringify(gd.gameState.movableTokens)})`);
+        socket.emit('error', { message: moved.error }); return;
       }
+      const result = moved.state;
 
       console.log(`[ludo:move] token=${data.tokenId} result positions:`,
         result.players.flatMap((p: any) => p.tokens.map((t: any) => `${t.id}:${t.position}`))
@@ -593,7 +587,7 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       ns.to(data.roomId).emit('ludo:phase', { name: 'pawn_animate' });
       ns.to(data.roomId).emit('ludo:moved', {
         playerId: data.playerId, tokenId: data.tokenId,
-        state: gd.engine.getState(), hasCapture,
+        state: gd.gameState, hasCapture,
       });
 
       clearAfkTimer(data.roomId);
@@ -621,10 +615,10 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       const gd = room.gameData as LudoGameData;
       // state + rules mirror game:started, so a client that dropped and came
       // back can rebuild the board from this alone (see LUDO_TENANT_INTEGRATION.md).
-      return { color: p?.color, state: gd.engine.getState(), rules: LUDO_RULES };
+      return { color: p?.color, state: gd.gameState, rules: LUDO_RULES };
     }, (socketId) => matchmaker.leaveQueueBySocketId(GAME, socketId), (room) => {
       const gd = room.gameData as LudoGameData;
-      return { state: gd.engine.getState(), rules: LUDO_RULES };
+      return { state: gd.gameState, rules: LUDO_RULES };
     });
   });
 };

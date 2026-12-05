@@ -36,7 +36,11 @@ test('differential: the run exercised every kind of event and rejection (coverag
     `three-sixes ${total.threeSixes}, no-moves passes ${total.noMoves}, removals ${total.removals} (of ranked players, Q10: ${total.rankedRemovals}), rejections ${total.rejections}`);
   console.log(`  rejection reasons: ${JSON.stringify(total.rejectionReasons)}`);
   console.log(`  seeds: ${seedLog.join('; ')}`);
-  for (const k of ['captures', 'multiCaptures', 'stacked', 'finished', 'threeSixes', 'noMoves', 'removals', 'rankedRemovals', 'gameOvers', 'injectedStates'] as const) {
+  // Common events must always appear. multiCaptures and rankedRemovals are rare (about 3 ranked removals in
+  // 2,700 games), so they are only demanded from runs big enough to expect them (150+ games per cell).
+  const common = ['captures', 'stacked', 'finished', 'threeSixes', 'noMoves', 'removals', 'gameOvers', 'injectedStates'] as const;
+  const rare = GAMES >= 150 ? (['multiCaptures', 'rankedRemovals'] as const) : [];
+  for (const k of [...common, ...rare]) {
     assert.ok(total[k] > 0, `no ${k} seen in the whole run: the harness is not exercising it`);
   }
   for (const r of ['game_over', 'not_your_turn', 'already_rolled', 'roll_first', 'token_cannot_move']) {
