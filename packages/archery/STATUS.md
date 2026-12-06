@@ -1,0 +1,35 @@
+# @beta-gamer/archery: status
+
+Package version 0.1.0. Last updated 6 Dec 2026. Same layout, scripts and vectors format as the finished sibling packages.
+
+## Done (all "ran")
+
+- Stages 0 to 7 of the plan. Source: src/{types,rules,mathx,scene,physics,match,archery,index,version}.ts. Pure TypeScript, no dependencies, no Math.random, Date.now, Node built-ins, and none of the engine-dependent Math functions (own sin/cos, mulberry32, + - * / sqrt only).
+- `tsx --test test/*.test.ts`: 51 tests pass. They cover: sin/cos accuracy, determinism, range and wind directions, over/short/low/wide outcomes, `suggestedAim` hitting the X ring for every bow/arrow/scene with sway and error removed (450 shots), secret error bounds, sway, input rejections, scene ranges and shoot-out escalation, every phase transition and every rejection reason, auto-shots and forfeit, shoot-out, `removePlayer`, wire round trip, random garbage input, hygiene scan of src, README is generated and current, exact public API list, and 5 groups of frozen vectors (108 scenes, 98 shots, 20 sway, 12 matches with 95 steps).
+- Independent check: `test/oracle.ts` is a separately written RK4 simulation (0.5 ms step). Over 813 shots the package agrees to within 1.6 cm at the target plane (limit 2 cm; the X ring is 3.7 cm).
+- `tsc --noEmit` passes; declaration emit works. ESM, CJS and IIFE bundles built with esbuild, each loaded and a match started; no banned API in the output; about 21 to 24 KB unminified. `npm pack --dry-run` lists only dist, vectors, README, package.json.
+
+## Not run (needs network or other repos)
+
+- `pnpm build` with tsup itself (not installed). `npm publish`, CI, a bundler or Metro smoke test in a real app, and running under Hermes itself (the code avoids the functions that differ; not executed there).
+- Stages 8 and 9 (server adapter and client). Waiting for the test client under /games/archery/* and the server repo wiring.
+
+## Decisions (see the plan document for the full list)
+
+- Outcomes: `low` = landed on the floor before the target; `short` = reached the target plane under the face; `over` = above the face; `wide` = beside it.
+- Aim is in degrees (yaw + right, pitch + up). Launch speed = maxSpeed * sqrt(draw). Quadratic drag against the wind. Step 10 ms, second-order position update.
+- The package never reads a clock: every action takes `nowMs` from the caller. `holdMs` is capped at the time the server saw since aiming began plus 250 ms.
+- Ready timeout = aiming starts with no penalty. Shot timeout = a dud auto-shot (draw 0.3, flat, recurve, carbon); a real shot resets the in-a-row count; at `maxAutoShots` the player forfeits.
+- Tie after regulation: shoot-out ends with stronger wind (up to 2x) and a farther target (up to +15 m); the first extra end that changes the totals decides. Safety stop after 10 extra ends gives a draw (winner null).
+- No shared config across games.
+
+## Notes for the owner
+
+- Catalogue numbers (bows, arrows, sway, residual 0.15 degrees, default 6 ends) are first guesses and need playtesting. At 5 m/s a crosswind moves a 70 m shot about 0.4 m, most of the 0.61 m radius.
+- Vectors file is about 0.9 MB because shot results carry the arrow path for animation.
+
+## Server integration notes (for Stage 8)
+
+- Per shot the server must pick a fresh `secretSeed` (32-bit integer) it did not reveal earlier, pass `nowMs` from its own clock, and run timers from `status(state)` (`readyAvailableAt`, `readyDeadline`, `shotDeadline`), calling `applyTimeout('ready'|'shot')`.
+- Legacy `archery:shoot {aimNorm, power}` cannot be mapped exactly (the old client picked the hit point). The adapter should translate by treating it as a new-model shot or reject old clients; this is a decision for the server owner.
+- Events to emit: the package's events one to one; `shot_resolved` carries the revealed `secretSeed` and path.
