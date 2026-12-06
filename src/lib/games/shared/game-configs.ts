@@ -69,7 +69,7 @@ export const GAME_MATCH_CONFIGS: Record<GameType, MatchConfig> = {
     groupMaxSize: 1,
     groupWaitMs:  15_000,
     minGroups:    2,
-    maxGroups:    4,
+    maxGroups:    2,
     lobbyWaitMs:  10_000,
   },
   ludo: {

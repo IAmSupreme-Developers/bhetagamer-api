@@ -12,7 +12,8 @@ Package version 0.1.0. Last updated 6 Dec 2026. Same layout, scripts and vectors
 ## Not run (needs network or other repos)
 
 - `pnpm build` with tsup itself (not installed). `npm publish`, CI, a bundler or Metro smoke test in a real app, and running under Hermes itself (the code avoids the functions that differ; not executed there).
-- Stages 8 and 9 (server adapter and client). Waiting for the test client under /games/archery/* and the server repo wiring.
+- Stage 9 (client). Waiting for the test client under /games/archery/*.
+- Stage 8 is done in the server repo (below) but its socket handlers could not be run here: the repo's dependencies (socket.io and others) are not installed in this workspace. `actions.ts` and its test ran; `socket-handlers.ts` was only parsed.
 
 ## Decisions (see the plan document for the full list)
 
@@ -33,3 +34,12 @@ Package version 0.1.0. Last updated 6 Dec 2026. Same layout, scripts and vectors
 - Per shot the server must pick a fresh `secretSeed` (32-bit integer) it did not reveal earlier, pass `nowMs` from its own clock, and run timers from `status(state)` (`readyAvailableAt`, `readyDeadline`, `shotDeadline`), calling `applyTimeout('ready'|'shot')`.
 - Legacy `archery:shoot {aimNorm, power}` cannot be mapped exactly (the old client picked the hit point). The adapter should translate by treating it as a new-model shot or reject old clients; this is a decision for the server owner.
 - Events to emit: the package's events one to one; `shot_resolved` carries the revealed `secretSeed` and path.
+
+## Stage 8: server wiring (done, 6 Dec 2026)
+
+- `src/lib/games/archery/ArcheryEngine.ts` is deleted; `rules.ts` keeps only the 1v1 match config. New `actions.ts` (pure functions, tested in `test/archery-package.test.ts`, 8 tests) and a rewritten `socket-handlers.ts`.
+- gameData is `{ match, sessionId, afkTimeoutEnabled }`, where `match` is the package state (plain JSON, so Redis needs no engine rebuild). The server picks the match seed and a fresh `secretSeed` per shot with `crypto.randomBytes`, and passes `Date.now()` as `nowMs`.
+- Timers: one per room, from `status()`: the ready timeout while waiting for `ready`, the shot clock while aiming; each calls `applyTimeout`. A paused room (player dropped) is not penalised: the timer looks again every 2 s. The old 45 s/60 s AFK timer is gone; `afkTimeoutEnabled: false` turns the new timers off.
+- Socket contract: client sends `archery:ready {roomId, playerId}` and `archery:shoot {roomId, playerId, bowId, arrowId, yawDeg, pitchDeg, draw, holdMs}` (inputs only; any hit point or points sent is ignored). Server sends `game:started {roomId, players, state, rules, totals, status, events}` and one `archery:update {events, state, rules, totals, status}` per action; `game:over {winner, winners, totals, reason}` with reason `game_over`, `forfeit`, `draw` or `disconnect`. A draw has no winner, so tenants see a draw. Join/reconnect/spectate payloads are the same view.
+- The old `archery:shoot {aimNorm, power}` and `archery:shot` are removed (decision: the old payload did not carry what the new model needs, so keeping it would have meant a second, weaker way to shoot).
+- `game-configs.ts`: archery `maxGroups` 4 to 2 (1v1 only). `ArcheryEventBus.ts` / `ArcheryControllerContext.ts` (client-side controller bus) are untouched.

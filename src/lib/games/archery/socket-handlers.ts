@@ -7,68 +7,62 @@ import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
 import { publicPlayers } from '../shared/multi/seat-guards';
 import { buildMatchPayload, groupsFromPlayers } from '../shared/multi/group-utils';
 import { createGameRoom } from '../shared/multi/room-factory';
-import { startAfkTimer, clearAfkTimer } from '../shared/multi/afk-timers';
+import { randomBytes } from 'node:crypto';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
 import { getMatchConfig } from '../shared/game-configs';
 import type { GameType, MatchGroup, MatchPlayer } from '../../gaas/types';
-import { ArcheryEngine, Vec2 } from './ArcheryEngine';
-import { ARCHERY_RULES, ArcheryRules, resolveArcheryRules } from './rules';
+import type { ArcheryState } from '@beta-gamer/archery';
+import {
+  startArchery, viewOf, revive, readyAction, shootAction, timeoutAction, nextTimer, gameOverInfo, scoresOf, REJECT_TEXT,
+} from './actions';
+import type { ActionOutcome } from './actions';
 import socketEventbus from '@/lib/socket/eventbus';
 import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPayload, HostedCreateTicketPayload, HostedAddPlayerPayload, HostedPromoteTicketPayload } from '@/lib/socket/eventbus';
 
 const GAME: GameType = 'archery';
-const AFK_WARN_EVENT = 'archery:afk_warning';
-const AFK_MS = 60_000;
-const AFK_WARN_MS = 45_000;
 
 function generateRoomCode(): string {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
 }
 
-/**
- * 🎯 Real feature added, not a tweak — resolves whichever connected
- * player's session carries a gameRules override (POST /api/v1/sessions'
- * own gameRules field), same "first connected socket's session wins"
- * pattern as resolveRoomAfkConfig in ludo's own socket-handlers.ts.
- * Falls back to the platform default (ARCHERY_RULES) if nobody's
- * session carries one, or if what's there doesn't parse as archery's
- * own rules shape (resolveArcheryRules already handles that — any
- * malformed field falls back to its own default individually, not the
- * whole object).
- */
-function resolveRoomArcheryRules(sockets: (Socket | null | undefined)[]): ArcheryRules {
+const secretSeed = (): number => randomBytes(4).readUInt32BE(0);
+
+/** The tenant's gameRules override, first connected player's session that carries one (same rule as before).
+ *  Returned raw: @beta-gamer/archery clamps and ignores anything bad. */
+function resolveRoomArcheryOverrides(sockets: (Socket | null | undefined)[]): unknown {
   for (const s of sockets) {
     if (!s) continue;
     const session = requireSession(s);
-    if (session?.gameRules) return resolveArcheryRules(session.gameRules as any);
+    if (session?.gameRules) return session.gameRules;
   }
-  return ARCHERY_RULES;
+  return undefined;
 }
 
 interface ArcheryGameData extends BaseGameData {
-  engine: ArcheryEngine;
+  /** THE game state: the @beta-gamer/archery state, plain JSON. There is no engine object. */
+  match: ArcheryState;
   sessionId?: string;
+  /** false turns the server timers off (ready timeout, shot clock, auto-shots). */
   afkTimeoutEnabled: boolean;
-  /** Resolved once per room by resolveRoomArcheryRules — the archery:shoot
-   *  handler validates incoming power against THIS, not ARCHERY_RULES,
-   *  so a tenant's custom minPower/maxPower actually takes effect. */
-  rules: ArcheryRules;
 }
 
-// Rebuilds a live ArcheryEngine after a Redis rehydrate — see the
-// "Rehydration revive registry" section in GameStateManager.ts for why
-// this exists and why it's registered here at module scope, not inside
-// initializeArcheryHandlers (must run before rehydrateGameState(), and
-// server.ts imports this module before calling that).
+// The server owns the timers; the package only says when each is due (status()). Kept outside gameData: timers are not JSON.
+const roomTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const clearRoomTimer = (roomId: string) => {
+  const t = roomTimers.get(roomId);
+  if (t) { clearTimeout(t); roomTimers.delete(roomId); }
+};
+let rearm: ((roomId: string) => void) | null = null;
+
+// Redis rehydrate: gameData.match is plain JSON, so only validate it and re-arm its timer. A room persisted by the
+// previous version (an `engine` object, no `match`) cannot be converted and is left alone.
 registerGameDataRevive(GAME, (gameData, room) => {
   const gd = gameData as ArcheryGameData;
-  const dead: any = gd.engine;
-  // typeof check makes this idempotent — a no-op if the engine is
-  // already a live instance (shouldn't happen via rehydrate, but safe).
-  if (!dead || typeof dead.getState === 'function') return;
-  const engine = new ArcheryEngine(dead.rules, room.players.map(p => p.id), dead.groups);
-  engine.loadState(dead.state);
-  gd.engine = engine;
+  if (!gd || !gd.match) return;
+  const m = revive(gd.match);
+  if (!m) return;
+  gd.match = m;
+  setTimeout(() => rearm?.(room.id), 0);
 });
 
 export const initializeArcheryHandlers = (io: SocketIOServer) => {
@@ -76,19 +70,61 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
   attachSessionAuth(ns); // reject handshake before any game:* event can fire
 
   const emitGameOver = (roomId: string, winner: string | undefined, reason: string) => {
-    clearAfkTimer(roomId);
+    clearRoomTimer(roomId);
     gameStateManager.endGame(roomId, winner);
     const room = gameStateManager.getRoom(roomId);
     const gd = room?.gameData as ArcheryGameData | undefined;
-    const engine = gd?.engine;
     ns.to(roomId).emit('game:over', {
       winner,
-      winners: engine ? engine.getState().winners : [],
-      totals: engine ? engine.getTotals() : {},
+      winners: winner ? [winner] : [],
+      totals: gd?.match ? scoresOf(gd.match) : {},
       reason,
     });
     safeMarkSessionEnded(roomId, GAME, winner, reason);
   };
+
+  /** (Re)arm the one timer the match needs next: the ready timeout while waiting for `ready`, the shot clock while aiming. */
+  const armTimer = (roomId: string) => {
+    clearRoomTimer(roomId);
+    const room = gameStateManager.getRoom(roomId);
+    const gd = room?.gameData as ArcheryGameData | undefined;
+    if (!room || !gd?.match || !gd.afkTimeoutEnabled || room.state === 'finished') return;
+    const next = nextTimer(gd.match);
+    if (!next) return;
+    roomTimers.set(roomId, setTimeout(() => onTimer(roomId, next.kind), Math.max(0, next.atMs - Date.now())));
+  };
+  rearm = armTimer;
+
+  /** Apply a result: store the new state, tell everyone in ONE update (events + state), then end the game or re-arm. */
+  const commit = (roomId: string, result: ActionOutcome, socket: Socket | null, moveType: string, playerId?: string): boolean => {
+    if (!result.ok) {
+      socket?.emit('error', { message: REJECT_TEXT[result.reason] ?? result.reason, code: result.reason });
+      return false;
+    }
+    const room = gameStateManager.getRoom(roomId);
+    const gd = room?.gameData as ArcheryGameData | undefined;
+    if (!room || !gd) return false;
+    gd.match = result.state;
+    gameStateManager.updateGameState(roomId, gd, { type: moveType, playerId });
+    ns.to(roomId).emit('archery:update', { events: result.events, ...viewOf(result.state) });
+    if (result.state.phase === 'resolved') {
+      const { winner, reason } = gameOverInfo(result.state);
+      emitGameOver(roomId, winner, reason);
+    } else {
+      armTimer(roomId);
+    }
+    return true;
+  };
+
+  function onTimer(roomId: string, kind: 'ready' | 'shot') {
+    roomTimers.delete(roomId);
+    const room = gameStateManager.getRoom(roomId);
+    const gd = room?.gameData as ArcheryGameData | undefined;
+    if (!room || !gd?.match || room.state === 'finished') return;
+    // A paused room (a player dropped and has time to reconnect) must not lose arrows meanwhile: look again shortly.
+    if (room.state !== 'playing') { roomTimers.set(roomId, setTimeout(() => onTimer(roomId, kind), 2000)); return; }
+    commit(roomId, timeoutAction(gd.match, kind, Date.now()), null, kind === 'ready' ? 'ready_timeout' : 'shot_timeout');
+  }
 
   // A player who disconnects gets 60s to come back (the room is paused meanwhile). If they don't, GameStateManager ends
   // the game and reports the result to the tenant itself (settling any stake) — but it has no way to reach a live socket.
@@ -97,24 +133,17 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
   // NOT calling emitGameOver/endGame/safeMarkSessionEnded here — GameStateManager already did all three before this fires;
   // this only clears the timer and broadcasts.
   registerDisconnectForfeitHook(GAME, (roomId, winner) => {
-    clearAfkTimer(roomId);
+    clearRoomTimer(roomId);
     ns.to(roomId).emit('game:over', { winner, winners: winner ? [winner] : [], reason: 'disconnect' });
   });
-
-  const onAfkForfeit = (roomId: string, loserId: string) => {
-    const room = gameStateManager.getRoom(roomId);
-    const winner = room?.players.find(p => p.id !== loserId)?.id;
-    emitGameOver(roomId, winner, 'afk_timeout');
-  };
 
   const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups: incomingGroups, matchGroups }: {
     players: Player[]; sockets: (Socket | null)[]; sessionId?: string;
     afkTimeoutEnabled: boolean; groups?: string[][]; matchGroups?: MatchGroup[];
   }) => {
     const groups = incomingGroups ?? groupsFromPlayers(players);
-    const rules  = resolveRoomArcheryRules(sockets);
-    const engine = new ArcheryEngine(rules, players.map(p => p.id), groups);
-    const state = engine.getState();
+    const match = startArchery(players.map(p => p.id), resolveRoomArcheryOverrides(sockets), Date.now(), secretSeed());
+    if (!match) { console.error(`[${GAME}] cannot start: archery is 1v1 (got ${players.length} players)`); return; }
 
     const { room } = createGameRoom({
       game: GAME,
@@ -123,17 +152,17 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
       groups,
       namespace: ns,
       sessionId,
-      initialGameData: { engine, sessionId, afkTimeoutEnabled, rules },
-      afk: afkTimeoutEnabled ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS } } : undefined,
+      initialGameData: { match, sessionId, afkTimeoutEnabled },
       matchGroups,
     });
 
     ns.to(room.id).emit('game:started', {
       roomId: room.id,
       players: publicPlayers(room.players),
-      state,
-      rules,
+      ...viewOf(match),
+      events: [{ type: 'end_started', end: 0, first: match.players[match.turn], scene: match.scene }],
     });
+    armTimer(room.id);
   };
 
   // ── Matchmaker ───────────────────────────────────────────────────────────
@@ -436,82 +465,34 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
       socket.emit('hosted:pool_rebalanced', { groups: result });
     });
 
-    // ── Shoot ──────────────────────────────────────────────────────────────
-    socket.on('archery:shoot', (data: { roomId: string; playerId: string; aimNorm: Vec2; power: number }) => {
-      const room = gameStateManager.getRoom(data.roomId);
+    // ── Ready: the next shooter confirms (not before the minimum pause, not after the ready timeout) ──
+    socket.on('archery:ready', (data: { roomId: string; playerId: string }) => {
+      const room = gameStateManager.getRoom(data?.roomId);
       if (!room || room.state !== 'playing') { socket.emit('error', { message: 'Game not in progress' }); return; }
-
-      const gd = room.gameData as ArcheryGameData;
-
-      /**
-       * 🎯 Real validation added, not just passed through — power used
-       * to reach the engine completely unchecked; a client could send
-       * power:2 or power:-5 and it would flow straight into the
-       * wind/drop math. Now enforced against THIS ROOM'S resolved
-       * rules (gd.rules — a tenant's own minPower/maxPower override,
-       * not the hardcoded default), matching what those fields'
-       * own docs promise: below minPower is rejected outright (not
-       * silently clamped and scored anyway); above maxPower is clamped
-       * down before it ever reaches the engine.
-       */
-      if (data.power < gd.rules.minPower) {
-        socket.emit('error', { message: `Power too low — minimum is ${gd.rules.minPower}` });
-        return;
-      }
-      const power = Math.min(data.power, gd.rules.maxPower);
-
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
-      const result = gd.engine.shoot(data.playerId, data.aimNorm, power);
+      const gd = room.gameData as ArcheryGameData;
+      commit(data.roomId, readyAction(gd.match, data.playerId, Date.now()), socket, 'ready', data.playerId);
+    });
 
-      if (typeof result === 'string') { socket.emit('error', { message: result }); return; }
-
-      const state = gd.engine.getState();
-      gameStateManager.updateGameState(data.roomId, gd, { type: 'shoot', playerId: data.playerId });
-
-      ns.to(data.roomId).emit('archery:shot', {
-        playerId: data.playerId,
-        shot: result,
-        state,
-        totals: gd.engine.getTotals(),
-      });
-
-      if (state.gameOver) {
-        // 🐛 Real money-correctness bug fixed here, not a tuning tweak:
-        // state.winners already comes from resolveWinnersByScore, which
-        // correctly returns EVERY player tied for the top score (e.g.
-        // both players' ids on a 60-60 tie) — but this used to always
-        // pass state.winners[0] as `winner`, arbitrarily crowning
-        // whichever id happened to sort first. markSessionEnded (see
-        // shared/session.ts) marks exactly one group `won:true` — the
-        // one matching that single `winner` id — so a genuine tie was
-        // reported to tenants as a clean win/loss instead of a draw.
-        // For katika specifically, webhooksController.js's
-        // handleGameEnded treats a missing winning group as `'draw'`
-        // (full stake refund for every bet); passing an arbitrary
-        // single winner instead made it settle one side as a real win
-        // and the other as a real loss on what was actually a tie.
-        // Only pass a `winner` when exactly one player actually has
-        // the top score — anything else (a tie among 2+) is a draw.
-        const soleWinner = state.winners.length === 1 ? state.winners[0] : undefined;
-        emitGameOver(data.roomId, soleWinner, 'game_over');
-        return;
-      }
-
-      clearAfkTimer(data.roomId);
-      if (gd.afkTimeoutEnabled) {
-        startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS });
-      }
+    // ── Shoot: the client sends INPUTS only (bowId, arrowId, yawDeg, pitchDeg, draw, holdMs). The package works out where the
+    //    arrow lands; a client can no longer say where it hit. The secret seed is picked here, per shot, and revealed in the result. ──
+    socket.on('archery:shoot', (data: { roomId: string; playerId: string; bowId: string; arrowId: string; yawDeg: number; pitchDeg: number; draw: number; holdMs: number }) => {
+      const room = gameStateManager.getRoom(data?.roomId);
+      if (!room || room.state !== 'playing') { socket.emit('error', { message: 'Game not in progress' }); return; }
+      if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
+      const gd = room.gameData as ArcheryGameData;
+      commit(data.roomId, shootAction(gd.match, data.playerId, data, Date.now(), secretSeed()), socket, 'shoot', data.playerId);
     });
 
     registerBaseHandlers(socket, ns, GAME, emitGameOver, (_s, room) => {
-      // state + rules mirror game:started; totals mirrors archery:shot — so a
-      // client that dropped and came back can rebuild the scoreboard from this alone.
+      // the same view as game:started and archery:update (state, rules, totals, status), so a client that
+      // dropped and came back can rebuild the whole range from this alone.
       const gd = room.gameData as ArcheryGameData;
-      return { state: gd.engine.getState(), rules: gd.rules, totals: gd.engine.getTotals() };
+      return viewOf(gd.match);
     }, (socketId) => matchmaker.leaveQueueBySocketId(GAME, socketId), (room) => {
       // What a viewer needs to draw the range: the same state, rules and running totals a player gets on reconnect.
       const gd = room.gameData as ArcheryGameData;
-      return { state: gd.engine.getState(), rules: gd.rules, totals: gd.engine.getTotals() };
+      return viewOf(gd.match);
     });
   });
 };
