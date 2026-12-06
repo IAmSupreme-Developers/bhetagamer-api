@@ -14,15 +14,7 @@ const ordinal = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3
 
 /** The headline under the board: whose move it is and what to do. */
 export function statusLine(s: ClientState): Status {
-  if (s.phase === 'over') {
-    const v = verdictFor(s);
-    if (v === 'win') return { text: 'You won! All four tokens are home.', tone: 'over' };
-    if (v === 'lose') {
-      const rank = myRank(s);
-      return { text: rank ? `Game over: you finished ${ordinal(rank)}.` : 'Game over.', tone: 'over' };
-    }
-    return { text: 'The game has ended.', tone: 'over' };
-  }
+  if (s.phase === 'over') return { text: endedText(s), tone: 'over' };
   const c = s.confirmed;
   if (!c) return { text: 'Waiting for the game to start…', tone: 'info' };
   const turnId = turnPlayerId(s);
@@ -37,6 +29,50 @@ export function statusLine(s: ClientState): Status {
   const n = legalMoves(s).length;
   if (n === 0) return { text: `You rolled a ${c.dice}.`, tone: 'mine' };
   return { text: n === 1 ? `You rolled a ${c.dice}. Tap the highlighted token.` : `You rolled a ${c.dice}. Pick a token to move.`, tone: 'mine' };
+}
+
+
+/**
+ * How the game ended, in words that are true for this player. The server's `reason` matters: a game that ends because
+ * a player ran out of time or left has a winner who never moved a token, so "all four tokens are home" must not be said.
+ */
+export function endedText(s: ClientState): string {
+  const o = s.outcome;
+  if (!o) return 'The game has ended.';
+  const v = verdictFor(s);
+  const winner = o.winnerId ? nameOf(s, o.winnerId) || 'A player' : null;
+  switch (o.reason) {
+    case 'game_over':
+      if (v === 'win') return 'You won! All four tokens are home.';
+      if (v === 'lose') {
+        const rank = myRank(s);
+        return rank ? `Game over: you finished ${ordinal(rank)}.` : 'Game over: you did not finish in a winning place.';
+      }
+      return winner ? `${winner} got all four tokens home first.` : 'The game has ended.';
+    case 'afk_timeout':
+      if (v === 'win') return 'You won: the other player ran out of time.';
+      if (v === 'lose') return 'You lost: you did not move in time.';
+      return winner ? `${winner} won: the other player ran out of time.` : 'The game ended: a player ran out of time.';
+    case 'disconnect':
+      if (v === 'win') return 'You won: the other player left the game.';
+      if (v === 'lose') return 'You lost: you were disconnected for too long.';
+      return winner ? `${winner} won: the other player left the game.` : 'The game ended: a player left.';
+    case 'resignation':
+      if (v === 'win') return 'You won: the other player resigned.';
+      if (v === 'lose') return 'You resigned.';
+      return winner ? `${winner} won: the other player resigned.` : 'The game ended: a player resigned.';
+    default:
+      return winner ? `${winner} won.` : 'The game has ended.';
+  }
+}
+
+/** The line under the result: the finishing order when there is one, otherwise the reason the game stopped. */
+export function resultDetail(s: ClientState): string {
+  const o = s.outcome;
+  if (!o) return '';
+  const order = o.winners.map((id) => nameOf(s, id)).filter(Boolean);
+  if (o.reason === 'game_over' && order.length > 0) return `Order of finishing: ${order.join(', ')}`;
+  return `Ended by the server: ${o.reason.replace(/_/g, ' ')}. No token had to finish.`;
 }
 
 /** One line about the last thing that happened on the board, or null. */

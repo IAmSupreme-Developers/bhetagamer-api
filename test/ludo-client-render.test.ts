@@ -167,3 +167,17 @@ test('the move that the page predicts is exactly what the package computes (sani
   const s = run(fresh(), { type: 'started', payload: { roomId: 'r', players: PLAYERS, color: 'red', state: toWire(m.state, { events: m.events }), rules: LUDO_RULES } });
   assert.match(html(s), /Ann captured Bob's token!/.source.replace("'", '&#x27;').replace(/\\/g, '\\') === '' ? /x/ : /Ann captured Bob&#x27;s token!/);
 });
+
+test('a game ended by a timeout (the screenshot case): the page says why, and never claims a win by finishing', () => {
+  const base = playing();
+  const afk = (me: string) => run({ ...base, playerId: me }, { type: 'game_over', payload: { winner: 'p1', winners: [], reason: 'afk_timeout' } });
+  const winner = html(afk('p1'));
+  assert.match(winner, /You won: the other player ran out of time\./);
+  assert.doesNotMatch(winner, /All four tokens are home/);
+  assert.doesNotMatch(winner, /Order of finishing: none/);
+  assert.match(winner, /Ended by the server: afk timeout/);
+  assert.match(winner, /Game ended because<\/dt><dd>afk_timeout/);
+  const loser = html(afk('p0'));
+  assert.match(loser, /You lost: you did not move in time\./);
+  assert.doesNotMatch(loser, /Order of finishing: none/);
+});

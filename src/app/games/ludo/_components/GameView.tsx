@@ -2,7 +2,7 @@ import { RULES_VERSION } from '@beta-gamer/ludo';
 import { COLOR_HEX } from '../_lib/board';
 import { canRoll, legalMoves, nameOf, rollBlocker, turnPlayerId } from '../_lib/machine';
 import type { ClientState } from '../_lib/machine';
-import { lastEventText, statusLine, waitingText } from '../_lib/view';
+import { lastEventText, resultDetail, statusLine, waitingText } from '../_lib/view';
 import { Board } from './Board';
 import { Die } from './Die';
 import { LUDO_CSS } from './styles';
@@ -142,7 +142,7 @@ function Match({ state, actions, now }: { state: ClientState; actions: GameActio
       {state.phase === 'over' ? (
         <section className="ludo-card ludo-center">
           <h2>{status.text}</h2>
-          <p className="ludo-sub">Order of finishing: {state.outcome?.winners.map((id) => nameOf(state, id)).join(', ') || 'none'}</p>
+          <p className="ludo-sub">{resultDetail(state)}</p>
         </section>
       ) : null}
 
@@ -166,6 +166,7 @@ function RulesCheck({ state }: { state: ClientState }) {
         <dt>Server animation step</dt><dd>{state.step ?? 'none yet'}</dd>
         <dt>Room</dt><dd>{state.roomId ?? '—'}</dd>
         <dt>Your colour</dt><dd>{state.color ?? '—'}</dd>
+        {state.outcome ? (<><dt>Game ended because</dt><dd>{state.outcome.reason}</dd></>) : null}
         <dt>Move in flight</dt><dd>{state.pending ? (state.pending.kind === 'move' ? `move ${state.pending.tokenId}` : 'roll') : 'none'}</dd>
       </dl>
     </details>

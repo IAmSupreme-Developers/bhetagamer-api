@@ -19,6 +19,29 @@ These pages are for development and for the integration guide; they are not the 
 
 The dev mock route `/api/mockHostedServer/session` mints the tokens (no API key, off in production unless `MOCK_HOSTED_SERVER=true`). It must list `ludo` in its `GAME_PAGES`.
 
+## Turns time out after 15 seconds
+
+The server removes a player who does not roll or move in time and the other player wins (reason `afk_timeout`). The default is **15 seconds per turn**, with a warning banner at about 11 s. That is easy to hit when you switch between two windows by hand, and the page now says so when it happens ("You won: the other player ran out of time" / "You lost: you did not move in time").
+
+To test comfortably, let the dev mock route pass a longer limit. The page already sends `afkConfig: { timeoutMs: 120000, warnMs: 90000 }`; the route just has to forward it. In `src/app/api/mockHostedServer/session/route.ts`:
+
+```ts
+// 1) the input type:
+type Input = { game?: unknown; matchType?: unknown; displayName?: unknown; afkConfig?: unknown };
+
+// 2) just before createSession(...):
+const raw = input.afkConfig as { timeoutMs?: unknown; warnMs?: unknown } | undefined;
+const afkConfig =
+  raw && Number.isFinite(raw.timeoutMs) && Number.isFinite(raw.warnMs) && Number(raw.warnMs) < Number(raw.timeoutMs)
+    ? { timeoutMs: Math.min(Number(raw.timeoutMs), 600_000), warnMs: Number(raw.warnMs) }
+    : undefined;
+
+// 3) the call: add two arguments after the 'test' in-memory flag
+const { session, tokens } = await createSession(getOwnerTenant(), game, [{ id: playerId, displayName }], 'test', matchType, 'test', undefined, afkConfig);
+```
+
+Without this patch everything still works; you just have 15 seconds per turn.
+
 ## What to look at while testing
 
 - **Rules check** (the panel under the board). The page replays every server roll and move through the package and compares the result with what the server sent. "N agree, 0 mismatch" means the shared rules and the server are in step. A mismatch opens the panel and describes it.

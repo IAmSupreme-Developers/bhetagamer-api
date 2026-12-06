@@ -502,15 +502,3 @@ export function myRank(s: ClientState): number | null {
   const me = s.confirmed?.players.find((p) => p.id === s.playerId);
   return me && me.rank !== undefined ? me.rank : null;
 }
-
-export function reasonText(s: ClientState): string {
-  const o = s.outcome;
-  if (!o) return '';
-  switch (o.reason) {
-    case 'game_over': return o.winnerId ? `${nameOf(s, o.winnerId) || 'A player'} got all four tokens home first.` : 'The game has ended.';
-    case 'afk_timeout': return 'A player ran out of time.';
-    case 'disconnect': return 'A player left the game.';
-    case 'resignation': return 'A player resigned.';
-    default: return 'The game has ended.';
-  }
-}

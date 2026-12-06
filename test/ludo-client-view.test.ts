@@ -54,3 +54,47 @@ test('waiting room texts', () => {
   j = reduce(j, { type: 'server_error', message: 'x', code: 'ROOM_FULL' });
   assert.equal(waitingText(j).title, 'This room is full');
 });
+
+// ── how a game ENDS: the wording must match the server's reason (a timeout winner never moved a token) ──
+import { endedText, resultDetail } from '../src/app/games/ludo/_lib/view';
+
+const over = (me: string, role: 'player' | 'spectator', payload: object): ClientState =>
+  run(game(() => {}, me, role), { type: 'game_over', payload });
+
+test('game ended by a timeout, as in the bug report: nobody moved a token, and nobody is told "all four tokens are home"', () => {
+  const payload = { winner: 'p1', winners: [], reason: 'afk_timeout' }; // exactly what onAfkForfeit sends
+  const winner = over('p1', 'player', payload);
+  const loser = over('p0', 'player', payload);
+  const viewer = over('viewer', 'spectator', payload);
+  assert.equal(statusLine(winner).text, 'You won: the other player ran out of time.');
+  assert.equal(statusLine(loser).text, 'You lost: you did not move in time.');
+  assert.equal(statusLine(viewer).text, 'Bob won: the other player ran out of time.');
+  for (const s of [winner, loser, viewer]) {
+    assert.doesNotMatch(endedText(s), /four tokens|finished/);
+    assert.doesNotMatch(resultDetail(s), /Order of finishing/);
+    assert.match(resultDetail(s), /afk timeout/);
+  }
+});
+
+test('game ended because a player left: the survivor is told so', () => {
+  const payload = { winner: 'p0', winners: ['p0'], reason: 'disconnect' };
+  assert.equal(endedText(over('p0', 'player', payload)), 'You won: the other player left the game.');
+  assert.equal(endedText(over('p1', 'player', payload)), 'You lost: you were disconnected for too long.');
+  assert.equal(endedText(over('viewer', 'spectator', payload)), 'Ann won: the other player left the game.');
+});
+
+test('a real finish still says so, and the finishing order is shown only for a real finish', () => {
+  const payload = { winner: 'p0', winners: ['p0', 'p1'], reason: 'game_over' };
+  const me = over('p0', 'player', payload);
+  assert.equal(endedText(me), 'You won! All four tokens are home.');
+  assert.equal(resultDetail(me), 'Order of finishing: Ann, Bob');
+  assert.equal(endedText(over('viewer', 'spectator', payload)), 'Ann got all four tokens home first.');
+});
+
+test('resignation, an unknown reason, and no winner at all each get an honest sentence', () => {
+  assert.equal(endedText(over('p0', 'player', { winner: 'p0', winners: [], reason: 'resignation' })), 'You won: the other player resigned.');
+  assert.equal(endedText(over('p1', 'player', { winner: 'p0', winners: [], reason: 'resignation' })), 'You resigned.');
+  assert.equal(endedText(over('p0', 'player', { winner: 'p0', winners: [], reason: 'something_new' })), 'Ann won.');
+  assert.equal(endedText(over('p0', 'player', { winner: undefined, winners: [], reason: 'afk_timeout' })), 'The game ended: a player ran out of time.');
+  assert.equal(endedText(game()), 'The game has ended.'); // not over yet: no outcome
+});
