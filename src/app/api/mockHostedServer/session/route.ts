@@ -20,7 +20,7 @@ import type { GameType, MatchType } from '@/lib/gaas/types';
  */
 
 /** Games that have a web client page under /games/<game>/<token>. */
-const GAME_PAGES: readonly GameType[] = ['tictactoe'];
+const GAME_PAGES: readonly GameType[] = ['tictactoe', 'ludo', 'connect4', 'checkers'];
 const MATCH_TYPES: readonly MatchType[] = ['matchmaking', 'bot'];
 
 function enabled(): boolean {
