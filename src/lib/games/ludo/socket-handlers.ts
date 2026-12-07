@@ -538,9 +538,21 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       });
 
       if (result.movableTokens.length === 0) {
-        // No tokens to move — auto-pass after roll animation
+        // No tokens to move — the turn passes after the roll animation.
+        //
+        // 🐛 The AFK clock must be re-armed for the player who acts NEXT. It used to be left running from whenever it
+        // was last started: with every token in base, every non-6 roll lands here, so nobody ever restarted it and
+        // startAfkTimer's captured "active player" (seat 0 at game start) was forfeited ~15 s after the game began,
+        // however quickly the turns went. Same shape as ludo:move: stop the roller's clock now, start the next
+        // player's once the animation has finished and the roll prompt is shown.
+        clearAfkTimer(data.roomId);
+        const rolledState = gd.gameState;
         setTimeout(() => {
           ns.to(data.roomId).emit('ludo:phase', { name: 'roll_prompt' });
+          // Only if nothing happened meanwhile (a faster roll, move or forfeit re-armed the clock itself) and the game goes on.
+          if (gd.afkTimeoutEnabled && gd.gameState === rolledState && !rolledState.gameOver) {
+            startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: gd.afkTimeoutMs, warnMs: gd.afkWarnMs });
+          }
         }, ANIM.ROLL + ANIM.SHOW_NUMBER);
       } else {
         // Delay choose_pawn until roll animation + show_number completes

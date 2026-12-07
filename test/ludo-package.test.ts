@@ -221,3 +221,24 @@ test('removeAction matches the previous engine (unknown id, current, later, last
 // was removed the next finisher got a higher rank than the ranks in the state imply. The package derives the
 // next rank from the state: highest rank + 1. Only reachable if a finished player is removed, which the AFK
 // timer cannot do except in the one-roll window after a finish with an extra roll.
+
+// ── the AFK clock (a bug found by the owner playing: a player was removed ~2 s after the other player moved) ──
+// The Ludo handlers cannot be imported here (they need socket.io), so this reads the handler source. It is a
+// guard against the shape of that bug, not a behavioural test: see the README of the Ludo pages to reproduce it live.
+test('every ludo:roll outcome re-arms the AFK clock for whoever acts next (an auto-passed roll once left the old clock running)', () => {
+  const src = readFileSync(new URL('../src/lib/games/ludo/socket-handlers.ts', import.meta.url), 'utf8');
+  const roll = src.slice(src.indexOf("socket.on('ludo:roll'"), src.indexOf("socket.on('ludo:move'"));
+  assert.ok(roll.length > 200, 'the scan found the roll handler');
+  const autoPass = roll.slice(roll.indexOf('movableTokens.length === 0'), roll.indexOf('} else {', roll.indexOf('movableTokens.length === 0')));
+  assert.match(autoPass, /clearAfkTimer\(/, 'the roller’s clock must stop when their roll passes the turn');
+  assert.match(autoPass, /startAfkTimer\(/, 'the next player’s clock must start when the turn passes');
+  assert.match(autoPass, /gd\.gameState === rolledState/, 'a stale callback must not restart a clock that a later action already re-armed');
+  const movable = roll.slice(roll.indexOf('} else {', roll.indexOf('movableTokens.length === 0')));
+  assert.match(movable, /startAfkTimer\(/, 'a roll that leaves a token to move still starts the move clock');
+});
+
+test('every path that changes whose turn it is re-arms the clock: move, forfeit and both roll outcomes', () => {
+  const src = readFileSync(new URL('../src/lib/games/ludo/socket-handlers.ts', import.meta.url), 'utf8');
+  const code = src.replace(/\/\/.*$/gm, '');
+  assert.equal((code.match(/startAfkTimer\(/g) ?? []).length, 4, 'roll (move clock), roll (auto-pass), move, forfeit');
+});

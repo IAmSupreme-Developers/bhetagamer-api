@@ -23,6 +23,8 @@ The dev mock route `/api/mockHostedServer/session` mints the tokens (no API key,
 
 The server removes a player who does not roll or move in time and the other player wins (reason `afk_timeout`). The default is **15 seconds per turn**, with a warning banner at about 11 s. That is easy to hit when you switch between two windows by hand, and the page now says so when it happens ("You won: the other player ran out of time" / "You lost: you did not move in time").
 
+This used to remove a player far too early when rolls kept auto-passing (every non-6 with all tokens in base). That was a server bug in `ludo:roll`: the clock was never restarted for the next player. It is fixed; you can confirm in the server console, which should print `[AFK] RESET` and then `[AFK] room=… player=<the next player> … timeout=15s` after every auto-passed roll.
+
 To test comfortably, let the dev mock route pass a longer limit. The page already sends `afkConfig: { timeoutMs: 120000, warnMs: 90000 }`; the route just has to forward it. In `src/app/api/mockHostedServer/session/route.ts`:
 
 ```ts
