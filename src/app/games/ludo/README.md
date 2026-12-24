@@ -19,30 +19,31 @@ These pages are for development and for the integration guide; they are not the 
 
 The dev mock route `/api/mockHostedServer/session` mints the tokens (no API key, off in production unless `MOCK_HOSTED_SERVER=true`). It must list `ludo` in its `GAME_PAGES`.
 
-## Turns time out after 15 seconds
+## Turn limits
 
-The server removes a player who does not roll or move in time and the other player wins (reason `afk_timeout`). The default is **15 seconds per turn**, with a warning banner at about 11 s. That is easy to hit when you switch between two windows by hand, and the page now says so when it happens ("You won: the other player ran out of time" / "You lost: you did not move in time").
+The server removes a player who does not act in time and the other player wins (reason `afk_timeout`). Roll and move have **separate limits**, set once when the session is created, default **15 seconds each** (warning at about 11 s), allowed range **5 s to 300 s** (anything outside is cut to fit). The page shows a progress bar for whoever's clock is running and, in the warning window, a countdown banner. It counts down on this device from the server's deadline (`ludo:turn_clock`), so it does not wait for the server's late warning; it stops 0.5 s before the real deadline and never removes anyone itself. The "Rules check" panel lists the limits the server is enforcing. How it works, and how a tenant sets it: `src/lib/games/ludo/LUDO_TENANT_INTEGRATION.md`, section 5.
 
-This used to remove a player far too early when rolls kept auto-passing (every non-6 with all tokens in base). That was a server bug in `ludo:roll`: the clock was never restarted for the next player. It is fixed; you can confirm in the server console, which should print `[AFK] RESET` and then `[AFK] room=… player=<the next player> … timeout=15s` after every auto-passed roll.
+(History: an earlier server bug removed players far too early when rolls kept auto-passing, because the clock was never restarted for the next player. That is fixed: the server console should print `[AFK] RESET` and then `[AFK] room=… player=<the next player> …` after every auto-passed roll.)
 
-To test comfortably, let the dev mock route pass a longer limit. The page already sends `afkConfig: { timeoutMs: 120000, warnMs: 90000 }`; the route just has to forward it. In `src/app/api/mockHostedServer/session/route.ts`:
+To test with comfortable limits, the page asks for **30 s to roll and 45 s to move**. The dev mock route has to forward that: it takes `gameRules` as the **ninth** argument of `createSession`, exactly as `/v1/sessions` does. In `src/app/api/mockHostedServer/session/route.ts`:
 
 ```ts
-// 1) the input type:
-type Input = { game?: unknown; matchType?: unknown; displayName?: unknown; afkConfig?: unknown };
+// 1) the input type
+type Input = { game?: unknown; matchType?: unknown; displayName?: unknown; gameRules?: unknown };
 
-// 2) just before createSession(...):
-const raw = input.afkConfig as { timeoutMs?: unknown; warnMs?: unknown } | undefined;
-const afkConfig =
-  raw && Number.isFinite(raw.timeoutMs) && Number.isFinite(raw.warnMs) && Number(raw.warnMs) < Number(raw.timeoutMs)
-    ? { timeoutMs: Math.min(Number(raw.timeoutMs), 600_000), warnMs: Number(raw.warnMs) }
+// 2) just before createSession(...): only a plain object is forwarded; Ludo validates and clamps its own part
+const gameRules =
+  typeof input.gameRules === 'object' && input.gameRules !== null && !Array.isArray(input.gameRules)
+    ? (input.gameRules as Record<string, unknown>)
     : undefined;
 
-// 3) the call: add two arguments after the 'test' in-memory flag
-const { session, tokens } = await createSession(getOwnerTenant(), game, [{ id: playerId, displayName }], 'test', matchType, 'test', undefined, afkConfig);
+// 3) the call: add two arguments after 'test' (matchConfig, afkConfig), then gameRules
+const { session, tokens } = await createSession(
+  getOwnerTenant(), game, [{ id: playerId, displayName }], 'test', matchType, 'test', undefined, undefined, gameRules,
+);
 ```
 
-Without this patch everything still works; you just have 15 seconds per turn.
+Without this patch everything still works, with the 15-second defaults. To try other values, send them yourself, for example `curl -X POST localhost:2500/api/mockHostedServer/session -H 'content-type: application/json' -d '{"game":"ludo","gameRules":{"afk":{"rollTimeoutMs":5000,"moveTimeoutMs":8000}}}'` (after the patch).
 
 ## What to look at while testing
 

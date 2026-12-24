@@ -1,8 +1,8 @@
 import { RULES_VERSION } from '@beta-gamer/ludo';
 import { COLOR_HEX } from '../_lib/board';
-import { canRoll, legalMoves, nameOf, rollBlocker, turnPlayerId } from '../_lib/machine';
+import { afkCountdown, canRoll, legalMoves, nameOf, rollBlocker, turnPlayerId } from '../_lib/machine';
 import type { ClientState } from '../_lib/machine';
-import { lastEventText, resultDetail, statusLine, waitingText } from '../_lib/view';
+import { countdownText, lastEventText, limitsText, resultDetail, statusLine, waitingText } from '../_lib/view';
 import { Board } from './Board';
 import { Die } from './Die';
 import { LUDO_CSS } from './styles';
@@ -81,7 +81,8 @@ function Match({ state, actions, now }: { state: ClientState; actions: GameActio
   const status = statusLine(state);
   const movable = legalMoves(state);
   const turnId = turnPlayerId(state);
-  const secondsLeft = state.afk ? Math.max(0, Math.ceil((state.afk.deadline - now) / 1000)) : null;
+  // Counted on this device from the server's deadline; the server's own warning event is only the fallback.
+  const countdown = afkCountdown(state, now);
   const die = confirmed.dice ?? state.lastRoll?.dice ?? null;
   const blocked = rollBlocker(state);
   const last = lastEventText(state);
@@ -112,10 +113,17 @@ function Match({ state, actions, now }: { state: ClientState; actions: GameActio
           <button type="button" onClick={actions.dismissNotice}>Dismiss</button>
         </div>
       ) : null}
-      {secondsLeft !== null && state.afk ? (
-        <div className="ludo-banner" data-tone="err" role="alert">
-          {state.afk.playerId === state.playerId ? `Your move: ${secondsLeft}s left before you are removed.` : `${nameOf(state, state.afk.playerId)} has ${secondsLeft}s left.`}
-        </div>
+      {countdown && state.phase === 'playing' ? (
+        <>
+          {countdown.fraction !== null ? (
+            <div className="ludo-clock" role="progressbar" aria-label={`Time left for ${nameOf(state, countdown.playerId) || 'the current player'}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(countdown.fraction * 100)}>
+              <div className="ludo-clock-fill" data-warning={countdown.warning ? 'true' : undefined} style={{ width: `${Math.round(countdown.fraction * 100)}%` }} />
+            </div>
+          ) : null}
+          {countdown.warning ? (
+            <div className="ludo-banner" data-tone="err" role="alert">{countdownText(state, countdown)}</div>
+          ) : null}
+        </>
       ) : null}
 
       <div className="ludo-boardwrap">
@@ -163,6 +171,8 @@ function RulesCheck({ state }: { state: ClientState }) {
         <dt>Last mismatch</dt><dd>{a.last ?? 'none'}</dd>
         <dt>Local move checks</dt><dd>{state.prediction ? 'on (the package decides before a click is sent)' : 'off (server rules are newer)'}</dd>
         <dt>Package rules version</dt><dd>{RULES_VERSION}</dd>
+        <dt>Turn limits (server)</dt><dd>{limitsText(state)}</dd>
+        <dt>Clock</dt><dd>{state.clock ? `${state.clock.action} for ${nameOf(state, state.clock.playerId) || state.clock.playerId}` : state.afk ? 'from the server warning only' : 'none running'}</dd>
         <dt>Server animation step</dt><dd>{state.step ?? 'none yet'}</dd>
         <dt>Room</dt><dd>{state.roomId ?? '—'}</dd>
         <dt>Your colour</dt><dd>{state.color ?? '—'}</dd>

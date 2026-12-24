@@ -134,7 +134,7 @@ export class LudoSession {
       if (this.state.fatal) this.halt();
     });
 
-    on('game:reconnected', (p) => this.dispatch({ type: 'resumed', payload: p }));
+    on('game:reconnected', (p) => this.dispatch({ type: 'resumed', payload: p, at: this.opts.now() }));
 
     on('game:reconnect:failed', () => {
       const wasPlaying = this.state.phase === 'playing';
@@ -143,8 +143,8 @@ export class LudoSession {
       this.enter(); // not in a match: do what this token is for
     });
 
-    on('game:started', (p) => { this.clearJoinTimer(); this.dispatch({ type: 'started', payload: p }); });
-    on('game:spectate:joined', (p) => this.dispatch({ type: 'spectating', payload: p }));
+    on('game:started', (p) => { this.clearJoinTimer(); this.dispatch({ type: 'started', payload: p, at: this.opts.now() }); });
+    on('game:spectate:joined', (p) => this.dispatch({ type: 'spectating', payload: p, at: this.opts.now() }));
     on('spectators:count', (p: { count: number }) => this.dispatch({ type: 'spectator_count', count: p.count }));
 
     on('private:created', (p: { roomId: string; roomCode: string }) => this.dispatch({ type: 'room_created', roomId: p.roomId, roomCode: p.roomCode }));
@@ -152,6 +152,8 @@ export class LudoSession {
 
     on('ludo:rolled', (p) => { this.clearPendingTimerFor('roll'); this.dispatch({ type: 'rolled', payload: p }); });
     on('ludo:moved', (p) => { this.clearPendingTimerFor('move'); this.dispatch({ type: 'moved', payload: p }); });
+    // The server's clock for whoever must act now (a deadline in server time). The page counts down from it by itself.
+    on('ludo:turn_clock', (p) => this.dispatch({ type: 'turn_clock', payload: p, at: this.opts.now() }));
     on('ludo:phase', (p: { name?: string }) => { if (typeof p?.name === 'string') this.dispatch({ type: 'phase', name: p.name }); });
     on('ludo:player_forfeited', (p) => this.dispatch({ type: 'forfeited', payload: p }));
 

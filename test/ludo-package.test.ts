@@ -222,23 +222,44 @@ test('removeAction matches the previous engine (unknown id, current, later, last
 // next rank from the state: highest rank + 1. Only reachable if a finished player is removed, which the AFK
 // timer cannot do except in the one-roll window after a finish with an extra roll.
 
-// ── the AFK clock (a bug found by the owner playing: a player was removed ~2 s after the other player moved) ──
-// The Ludo handlers cannot be imported here (they need socket.io), so this reads the handler source. It is a
-// guard against the shape of that bug, not a behavioural test: see the README of the Ludo pages to reproduce it live.
-test('every ludo:roll outcome re-arms the AFK clock for whoever acts next (an auto-passed roll once left the old clock running)', () => {
-  const src = readFileSync(new URL('../src/lib/games/ludo/socket-handlers.ts', import.meta.url), 'utf8');
+// ── the AFK clock ─────────────────────────────────────────────────────────────
+// The Ludo handlers cannot be imported here (they need socket.io), so these read the handler source. They guard the
+// SHAPE of two bugs that were real, not the live behaviour; see the README of the Ludo pages to check it live.
+const handlersSource = () => readFileSync(new URL('../src/lib/games/ludo/socket-handlers.ts', import.meta.url), 'utf8');
+const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+
+test('every ludo:roll outcome re-arms the AFK clock for whoever acts next (an auto-passed roll once left the old clock running and removed the wrong player)', () => {
+  const src = handlersSource();
   const roll = src.slice(src.indexOf("socket.on('ludo:roll'"), src.indexOf("socket.on('ludo:move'"));
   assert.ok(roll.length > 200, 'the scan found the roll handler');
-  const autoPass = roll.slice(roll.indexOf('movableTokens.length === 0'), roll.indexOf('} else {', roll.indexOf('movableTokens.length === 0')));
+  const at = roll.indexOf('movableTokens.length === 0');
+  const autoPass = stripComments(roll.slice(at, roll.indexOf('} else {', at)));
+  const movable = stripComments(roll.slice(roll.indexOf('} else {', at)));
   assert.match(autoPass, /clearAfkTimer\(/, 'the roller’s clock must stop when their roll passes the turn');
-  assert.match(autoPass, /startAfkTimer\(/, 'the next player’s clock must start when the turn passes');
-  assert.match(autoPass, /gd\.gameState === rolledState/, 'a stale callback must not restart a clock that a later action already re-armed');
-  const movable = roll.slice(roll.indexOf('} else {', roll.indexOf('movableTokens.length === 0')));
-  assert.match(movable, /startAfkTimer\(/, 'a roll that leaves a token to move still starts the move clock');
+  assert.match(autoPass, /armClock\(data\.roomId, gd, 'roll'\)/, 'the NEXT player gets a ROLL clock when the turn passes');
+  assert.match(autoPass, /gd\.gameState === rolledState/, 'a stale callback must not re-arm a clock that a later action already armed');
+  assert.match(movable, /armClock\(data\.roomId, gd, 'move'\)/, 'a roll that leaves a token to move starts the MOVE clock');
 });
 
-test('every path that changes whose turn it is re-arms the clock: move, forfeit and both roll outcomes', () => {
-  const src = readFileSync(new URL('../src/lib/games/ludo/socket-handlers.ts', import.meta.url), 'utf8');
-  const code = src.replace(/\/\/.*$/gm, '');
-  assert.equal((code.match(/startAfkTimer\(/g) ?? []).length, 4, 'roll (move clock), roll (auto-pass), move, forfeit');
+test('every place that hands the turn on goes through armClock, with the right action (roll after a move or a forfeit, move after a roll)', () => {
+  const code = stripComments(handlersSource());
+  assert.equal((code.match(/startAfkTimer\(/g) ?? []).length, 1, 'only armClock starts a clock: nothing may bypass its limits and its announcement');
+  const calls = [...code.matchAll(/armClock\(\s*[\w.]+,\s*gd,\s*'(roll|move)'\s*\)/g)].map((m) => m[1]);
+  assert.deepEqual(calls.sort(), ['move', 'roll', 'roll', 'roll'], 'forfeit→roll, auto-passed roll→roll, roll with a movable token→move, move→roll');
+  assert.match(code, /ludo:turn_clock/, 'the clock is announced to the clients');
+});
+
+test('the effective limits and the running clock are sent when a game starts, and on reconnect and spectate', () => {
+  const code = stripComments(handlersSource());
+  assert.equal((code.match(/afk: limitsOf\(gd\), clock: gd\.clock \?\? null, serverNow: Date\.now\(\)/g) ?? []).length, 2, 'reconnect and spectate');
+  const started = code.slice(code.indexOf("s?.emit('game:started'"), code.indexOf("ns.to(room.id).emit('ludo:phase'"));
+  assert.match(started, /\bafk,/);
+  assert.match(started, /\bclock,/);
+  assert.match(started, /serverNow: Date\.now\(\)/);
+});
+
+test('the first roll uses the ROLL limit (createGameRoom arms it from afkFor(afk, "roll"))', () => {
+  const code = stripComments(handlersSource());
+  assert.match(code, /config: afkFor\(afk, 'roll'\)/);
+  assert.match(code, /afkTimeoutMs: afk\.rollMs, afkWarnMs: afk\.rollWarnMs/);
 });

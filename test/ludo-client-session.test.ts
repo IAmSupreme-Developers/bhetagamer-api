@@ -37,12 +37,15 @@ function mulberry32(a: number) {
 }
 
 // ── an in-memory Ludo server built on the real actions ──────────────────────
+const LIMITS = { rollMs: 15_000, rollWarnMs: 11_250, moveMs: 30_000, moveWarnMs: 22_500, clamped: false };
 class FakeServer {
   state: LudoGameState | null = null;
   seats: Array<{ id: string; sock: FakeSocket }> = [];
   errors: string[] = [];
   refuseNextMove = false;
   gameOverSent = false;
+  /** false = behave like a server from before limits and clocks existed: send neither. */
+  sendClocks = true;
   private rng: () => number;
   constructor(seed = 1) { this.rng = mulberry32(seed); }
 
@@ -50,6 +53,14 @@ class FakeServer {
     sock.onEmit = (event, p) => this.handle(playerId, sock, event, p);
   }
   private to(event: string, payload: any) { this.seats.forEach((s) => s.sock.receive(event, payload)); }
+  /** The clock for whoever must act now, announced the way the real handler does (see armClock in the Ludo handlers). */
+  private clock(action: 'roll' | 'move') {
+    if (!this.sendClocks) return;
+    const s = this.state!;
+    const limit = action === 'roll' ? { timeoutMs: LIMITS.rollMs, warnMs: LIMITS.rollWarnMs } : { timeoutMs: LIMITS.moveMs, warnMs: LIMITS.moveWarnMs };
+    const now = Date.now();
+    this.to('ludo:turn_clock', { playerId: s.players[s.currentTurn].id, action, ...limit, deadline: now + limit.timeoutMs, serverNow: now });
+  }
   private err(sock: FakeSocket, message: string, code?: string) { this.errors.push(message); sock.receive('error', { message, code }); }
 
   private handle(playerId: string, sock: FakeSocket, event: string, p: any) {
@@ -81,6 +92,7 @@ class FakeServer {
         this.to('ludo:phase', { name: 'roll_animation' });
         this.to('ludo:rolled', { playerId: p.playerId, dice, state: this.state });
         this.to('ludo:phase', { name: r.state.movableTokens.length ? 'choose_pawn' : 'roll_prompt' });
+        this.clock(r.state.movableTokens.length ? 'move' : 'roll'); // a token to move: the MOVE clock; otherwise the turn passed: the next player's ROLL clock
         return;
       }
       case 'ludo:move': {
@@ -93,7 +105,7 @@ class FakeServer {
         this.to('ludo:phase', { name: 'pawn_animate' });
         this.to('ludo:moved', { playerId: p.playerId, tokenId: p.tokenId, state: this.state, hasCapture: this.state.lastEvent?.type === 'captured' });
         if (this.state.gameOver) { this.gameOverSent = true; this.to('game:over', { winner: this.state.winners[0], winners: this.state.winners, reason: 'game_over' }); }
-        else this.to('ludo:phase', { name: 'roll_prompt' });
+        else { this.to('ludo:phase', { name: 'roll_prompt' }); this.clock('roll'); }
         return;
       }
     }
@@ -103,17 +115,20 @@ class FakeServer {
   private color(id: string) { return this.state?.players.find((p) => p.id === id)?.color; }
   private start() {
     this.state = startState(this.seats.map((s) => s.id), undefined, SERVER_RULES);
-    this.seats.forEach((s) => s.sock.receive('game:started', { roomId: 'room1', players: this.players(), color: this.color(s.id), state: this.state, rules: SERVER_RULES }));
+    const now = Date.now();
+    const clock = { playerId: this.seats[0].id, action: 'roll', timeoutMs: LIMITS.rollMs, warnMs: LIMITS.rollWarnMs, deadline: now + LIMITS.rollMs };
+    this.seats.forEach((s) => s.sock.receive('game:started', { roomId: 'room1', players: this.players(), color: this.color(s.id), state: this.state, rules: SERVER_RULES, ...(this.sendClocks ? { afk: LIMITS, clock, serverNow: now } : {}) }));
     this.to('ludo:phase', { name: 'roll_prompt' });
   }
 }
 
-function twoPlayers(seed = 1, session: { pendingTimeoutMs?: number } = {}) {
+function twoPlayers(seed = 1, session: { pendingTimeoutMs?: number; legacyServer?: boolean } = {}) {
   const server = new FakeServer(seed);
+  server.sendClocks = !session.legacyServer;
   const sockets = [new FakeSocket(), new FakeSocket()];
   const sessions = ['p0', 'p1'].map((id, i) => {
     server.attach(id, sockets[i]);
-    return new LudoSession({ claims: claims({ playerId: id }), createSocket: () => sockets[i], ...session });
+    return new LudoSession({ claims: claims({ playerId: id }), createSocket: () => sockets[i], pendingTimeoutMs: session.pendingTimeoutMs });
   });
   sessions.forEach((s) => s.start());
   return { server, sockets, sessions };
@@ -142,6 +157,13 @@ test('two sessions play whole games: nothing is ever refused, and the package ag
     let steps = 0;
     while (steps++ < 20000 && sessions.some((s) => s.getState().phase === 'playing')) {
       if (!step(sessions, (ids) => ids[Math.floor(pick() * ids.length)])) break;
+      // The page's clock always belongs to the player whose turn it is, for the action they must take now.
+      for (const s of sessions) {
+        const st = s.getState();
+        if (!st.clock || !st.confirmed || st.confirmed.gameOver) continue;
+        assert.equal(st.clock.playerId, st.confirmed.players[st.confirmed.currentTurn].id, `seed ${seed}: the clock is for the wrong player`);
+        assert.equal(st.clock.action, st.confirmed.rolled ? 'move' : 'roll', `seed ${seed}: the clock is for the wrong action`);
+      }
     }
     for (const s of sessions) {
       const st = s.getState();
@@ -150,6 +172,8 @@ test('two sessions play whole games: nothing is ever refused, and the package ag
       assert.ok(st.agreement.agreed > 50, `seed ${seed}: only ${st.agreement.agreed} checks`);
       assert.equal(st.pending, null);
       assert.equal(st.shown, st.confirmed);
+      assert.equal(st.clock, null, `seed ${seed}: a finished game has no clock`);
+      assert.deepEqual(st.limits, LIMITS);
       assert.deepEqual(st.outcome?.winners, server.state!.winners);
     }
     assert.deepEqual(server.errors, [], `seed ${seed}: the server refused something the client sent`);
@@ -384,5 +408,54 @@ test('the wire carries only what the server expects: roll and move name the room
   for (const sock of sockets) {
     for (const m of sock.sentOf('ludo:roll')) assert.deepEqual(Object.keys(m.payload).sort(), ['playerId', 'roomId']);
     for (const m of sock.sentOf('ludo:move')) assert.deepEqual(Object.keys(m.payload).sort(), ['playerId', 'roomId', 'tokenId']);
+  }
+});
+
+// ── clocks and limits through the session ────────────────────────────────────────────────────────
+test('the session stamps each clock event with the time it ARRIVED on this device, and converts the server deadline with it', () => {
+  const sock = new FakeSocket();
+  let now = 500;
+  const s = new LudoSession({ claims: claims(), createSocket: () => sock, now: () => now });
+  s.start();
+  const state = startState(['p0', 'p1'], undefined, SERVER_RULES);
+  sock.receive('game:started', { roomId: 'room1', players: [{ id: 'p0', username: 'Ann' }, { id: 'p1', username: 'Bob' }], color: 'red', state, rules: SERVER_RULES,
+    afk: LIMITS, clock: { playerId: 'p0', action: 'roll', timeoutMs: 15_000, warnMs: 11_250, deadline: 1_015_000 }, serverNow: 1_000_000 });
+  assert.deepEqual(s.getState().limits, LIMITS);
+  assert.equal(s.getState().clock?.deadline, 15_500);
+  now = 700;
+  sock.receive('ludo:turn_clock', { playerId: 'p0', action: 'move', timeoutMs: 30_000, warnMs: 22_500, deadline: 2_030_000, serverNow: 2_000_000 });
+  assert.deepEqual(s.getState().clock, { playerId: 'p0', action: 'move', timeoutMs: 30_000, warnMs: 22_500, deadline: 30_700 });
+  now = 900;
+  sock.receive('game:reconnected', { roomId: 'room1', playerId: 'p0', players: [], color: 'red', state, rules: SERVER_RULES, afk: LIMITS, clock: { playerId: 'p0', action: 'roll', timeoutMs: 15_000, warnMs: 11_250, deadline: 3_008_000 }, serverNow: 3_003_000 });
+  assert.equal(s.getState().clock?.deadline, 3_008_000 - (3_003_000 - 900));
+});
+
+test('the clock is ignored from a socket that was replaced (React StrictMode), and a malformed event is harmless', () => {
+  const socks: FakeSocket[] = [];
+  const s = new LudoSession({ claims: claims(), createSocket: () => { const k = new FakeSocket(); socks.push(k); return k; } });
+  s.start(); s.stop(); s.start();
+  socks[0].receive('ludo:turn_clock', { playerId: 'p0', action: 'roll', timeoutMs: 1, warnMs: 1, deadline: 1, serverNow: 1 });
+  assert.equal(s.getState().clock, null);
+  socks[1].receive('ludo:turn_clock', 'garbage');
+  socks[1].receive('ludo:turn_clock', undefined);
+  assert.equal(s.getState().clock, null);
+  s.stop();
+});
+
+test('a server that sends no limits and no clock still plays whole games (an older server): no clock, no limits, nothing breaks', () => {
+  for (let seed = 1; seed <= 4; seed++) {
+    const { server, sessions } = twoPlayers(seed, { legacyServer: true });
+    let steps = 0;
+    while (steps++ < 20000 && sessions.some((x) => x.getState().phase === 'playing')) {
+      if (!step(sessions)) break;
+      for (const x of sessions) assert.equal(x.getState().clock, null, `seed ${seed}: a clock appeared from a server that sends none`);
+    }
+    for (const x of sessions) {
+      const st = x.getState();
+      assert.equal(st.phase, 'over', `seed ${seed}`);
+      assert.equal(st.limits, null);
+      assert.equal(st.agreement.disagreed, 0);
+    }
+    assert.deepEqual(server.errors, []);
   }
 });

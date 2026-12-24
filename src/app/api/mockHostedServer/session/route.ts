@@ -19,8 +19,10 @@ import type { GameType, MatchType } from '@/lib/gaas/types';
  * Sessions are created in test mode (in memory, no database rows, no webhooks).
  */
 
-/** Games that have a web client page under /games/<game>/<token>. */
-const GAME_PAGES: readonly GameType[] = ['tictactoe', 'ludo', 'connect4', 'checkers'];
+/** Games that have a web client page under /games/<page>/<token>. */
+const GAME_PAGES: readonly GameType[] = ['tictactoe', 'ludo', 'connect4', 'checkers', 'chkobe'];
+/** A game's page is named after the game unless it is listed here: chkobe's page is /games/checkupcards. */
+const PAGE_NAMES: Partial<Record<GameType, string>> = { chkobe: 'checkupcards' };
 const MATCH_TYPES: readonly MatchType[] = ['matchmaking', 'bot'];
 
 function enabled(): boolean {
@@ -64,7 +66,7 @@ async function mint(input: Input) {
       game,
       matchType,
       players: session.players,
-      redirectUrl: `/games/${game}/${encodeURIComponent(sessionToken)}`,
+      redirectUrl: `/games/${PAGE_NAMES[game] ?? game}/${encodeURIComponent(sessionToken)}`,
     },
   };
 }

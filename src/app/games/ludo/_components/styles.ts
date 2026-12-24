@@ -56,6 +56,10 @@ body { margin: 0; }
 .ludo-ring { fill: none; stroke: var(--gold); stroke-width: 3; animation: ludo-pulse 1s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes ludo-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.18); opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .ludo-ring { animation: none; } }
+.ludo-clock { width: 100%; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.ludo-clock-fill { height: 100%; background: var(--ok-ink); transition: width 0.25s linear; }
+.ludo-clock-fill[data-warning="true"] { background: var(--err-ink); }
+@media (prefers-reduced-motion: reduce) { .ludo-clock-fill { transition: none; } }
 .ludo-controls { display: flex; align-items: center; justify-content: center; gap: 16px; }
 .ludo-die { width: 64px; height: 64px; flex: none; }
 .ludo-status { text-align: center; font-weight: 600; font-size: 16px; min-height: 24px; }

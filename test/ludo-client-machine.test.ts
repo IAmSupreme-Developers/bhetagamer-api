@@ -332,3 +332,118 @@ test('sameJson ignores key order and undefined, but not values', () => {
   assert.equal(sameJson([1, 2], [2, 1]), false);
   assert.equal(sameJson({ a: 1 }, [1]), false);
 });
+
+// ── the clock: limits from the server, and a countdown counted on this device ─────────────────────
+import { CLOCK_MARGIN_MS, afkCountdown } from '../src/app/games/ludo/_lib/machine';
+
+const LIMITS = { rollMs: 15_000, rollWarnMs: 11_250, moveMs: 30_000, moveWarnMs: 22_500, clamped: false };
+// The server says "it is 1,000,000 here; the clock for p0's roll runs out at 1,015,000". This device's clock read 500 when that arrived.
+const SERVER_CLOCK = { playerId: 'p0', action: 'roll', timeoutMs: 15_000, warnMs: 11_250, deadline: 1_015_000, serverNow: 1_000_000 };
+const startedAt = (at: number, extra: object = {}): Action => ({ ...(started(wire(), { afk: LIMITS, clock: SERVER_CLOCK, serverNow: 1_000_000, ...extra }) as any), at });
+
+test('game:started carries the effective limits and the running clock; both are adopted', () => {
+  const s = run(fresh(), startedAt(500));
+  assert.deepEqual(s.limits, LIMITS);
+  assert.deepEqual(s.clock, { playerId: 'p0', action: 'roll', timeoutMs: 15_000, warnMs: 11_250, deadline: 15_500 });
+});
+
+test('a server that sends neither (an older one) leaves both empty and everything else works', () => {
+  const s = run(fresh(), started(wire()));
+  assert.equal(s.limits, null);
+  assert.equal(s.clock, null);
+  assert.equal(afkCountdown(s, 123), null);
+});
+
+test('malformed limits or clock are ignored, never half-applied', () => {
+  for (const bad of [null, 'x', 5, {}, { rollMs: 15_000 }, { ...LIMITS, rollMs: 'x' }, { ...LIMITS, moveMs: -1 }, { ...LIMITS, rollWarnMs: NaN }]) {
+    assert.equal(run(fresh(), started(wire(), { afk: bad })).limits, null, JSON.stringify(bad));
+  }
+  for (const bad of [null, 'x', {}, { ...SERVER_CLOCK, action: 'jump' }, { ...SERVER_CLOCK, playerId: 7 }, { ...SERVER_CLOCK, deadline: 'soon' }, { ...SERVER_CLOCK, timeoutMs: Infinity }]) {
+    assert.equal(run(fresh(), startedAt(500, { clock: bad })).clock, null, JSON.stringify(bad));
+  }
+  assert.equal(run(fresh(), { ...(started(wire(), { clock: SERVER_CLOCK }) as any) }).clock, null, 'no serverNow: nothing to convert with');
+  assert.equal(run(fresh(), started(wire(), { clock: SERVER_CLOCK, serverNow: 1_000_000 })).clock, null, 'no arrival time: nothing to convert with');
+});
+
+test('the countdown: full turn, then the warning window, then zero, counted on this device', () => {
+  const s = run(fresh(), startedAt(500));
+  const at = (now: number) => afkCountdown(s, now)!;
+  assert.equal(CLOCK_MARGIN_MS, 500);
+  // remaining = clock deadline (15,500) - now - 500 margin = 15,000 - now
+  assert.deepEqual([at(500).remainingMs, at(500).secondsLeft, at(500).warning, at(500).expired], [14_500, 15, false, false]);
+  assert.equal(at(500).action, 'roll');
+  assert.equal(at(500).source, 'clock');
+  assert.ok(Math.abs(at(500).fraction! - 14_500 / 15_000) < 1e-9);
+  assert.equal(at(11_000).warning, false);            // 4,000 left: the server has not warned yet (it warns at 3,750 left)
+  assert.deepEqual([at(11_250).warning, at(11_250).secondsLeft], [true, 4]); // exactly where the server's warning fires
+  assert.deepEqual([at(14_000).warning, at(14_000).secondsLeft, at(14_000).expired], [true, 1, false]);
+  assert.deepEqual([at(15_000).expired, at(15_000).secondsLeft, at(15_000).remainingMs, at(15_000).fraction], [true, 0, 0, 0]);
+  assert.deepEqual([at(99_999).expired, at(99_999).secondsLeft], [true, 0]); // long past: never negative
+});
+
+test('zero is reached BEFORE the server’s deadline, so nobody sees time left and is then removed', () => {
+  const s = run(fresh(), startedAt(500));
+  const serverDeadlineOnThisClock = s.clock!.deadline; // 15,500
+  assert.equal(afkCountdown(s, serverDeadlineOnThisClock - CLOCK_MARGIN_MS)!.expired, true);
+  assert.equal(afkCountdown(s, serverDeadlineOnThisClock - CLOCK_MARGIN_MS - 1)!.expired, false);
+  assert.ok(afkCountdown(s, serverDeadlineOnThisClock - CLOCK_MARGIN_MS)!.remainingMs === 0);
+});
+
+test('a wrong device clock does not matter: only the offset measured at arrival is used', () => {
+  const same = (skew: number) => {
+    const s = run(fresh(), startedAt(500 + skew));
+    return afkCountdown(s, 500 + skew + 3_000)!; // three seconds after arrival, on that device's own clock
+  };
+  const base = same(0);
+  for (const skew of [-1_000_000, 600_000, 86_400_000]) {
+    const c = same(skew);
+    assert.deepEqual([c.remainingMs, c.secondsLeft, c.warning], [base.remainingMs, base.secondsLeft, base.warning], `skew ${skew}`);
+  }
+});
+
+test('ludo:turn_clock replaces the clock; the move clock carries its own (longer) limit; a malformed event changes nothing', () => {
+  let s = run(fresh(), startedAt(500));
+  s = reduce(s, { type: 'turn_clock', payload: { playerId: 'p1', action: 'move', timeoutMs: 30_000, warnMs: 22_500, deadline: 2_030_000, serverNow: 2_000_000 }, at: 700 });
+  assert.deepEqual(s.clock, { playerId: 'p1', action: 'move', timeoutMs: 30_000, warnMs: 22_500, deadline: 30_700 });
+  const c = afkCountdown(s, 700)!;
+  assert.deepEqual([c.playerId, c.action, c.secondsLeft, c.warning], ['p1', 'move', 30, false]); // 29,500 remaining, ceil -> 30
+  const before = s;
+  assert.equal(reduce(s, { type: 'turn_clock', payload: { nope: true }, at: 1 }), before);
+  assert.equal(reduce(s, { type: 'turn_clock', payload: null, at: 1 }), before);
+});
+
+test('the clock ends with the turn: a roll, a move, a forfeit and the end of the game all clear it', () => {
+  const w0 = wire({ 0: [5] });
+  const base = run(fresh(), startedAt(500, {}), { type: 'turn_clock', payload: { ...SERVER_CLOCK }, at: 500 });
+  assert.notEqual(base.clock, null);
+  const r = serverRoll(w0, 'p0', 3);
+  assert.equal(reduce(run(fresh(), started(w0), { type: 'turn_clock', payload: SERVER_CLOCK, at: 500 }), { type: 'rolled', payload: r }).clock, null);
+  const dice2 = wire({ 0: [5] }, { dice: 2 });
+  const withClockState = run(fresh(), started(dice2), { type: 'turn_clock', payload: SERVER_CLOCK, at: 500 });
+  assert.notEqual(withClockState.clock, null);
+  assert.equal(reduce(withClockState, { type: 'moved', payload: serverMove(dice2, 'p0', 'red_0') }).clock, null);
+  assert.equal(reduce(withClockState, { type: 'forfeited', payload: { playerId: 'p1', reason: 'afk_timeout', state: dice2 } }).clock, null);
+  assert.equal(reduce(withClockState, { type: 'game_over', payload: { winner: 'p0', winners: [], reason: 'afk_timeout' } }).clock, null);
+  assert.equal(afkCountdown(reduce(withClockState, { type: 'game_over', payload: { winner: 'p0', winners: [], reason: 'afk_timeout' } }), 1), null, 'no countdown once the game is over');
+});
+
+test('reconnect and spectate resume the countdown from the clock the server sent', () => {
+  const resumed = run(fresh(), { type: 'resumed', at: 2_000, payload: { roomId: 'r1', playerId: 'p0', players: PLAYERS, color: 'red', state: wire(), rules: LUDO_RULES, afk: LIMITS, clock: { ...SERVER_CLOCK, deadline: 1_009_000 }, serverNow: 1_004_000 } });
+  assert.equal(afkCountdown(resumed, 2_000)!.remainingMs, 5_000 - CLOCK_MARGIN_MS); // 5 s were left when it reconnected
+  const watching = run(fresh('viewer', 'spectator'), { type: 'spectating', at: 100, payload: { roomId: 'r1', players: PLAYERS, state: wire(), rules: LUDO_RULES, afk: LIMITS, clock: SERVER_CLOCK, serverNow: 1_000_000, spectatorCount: 1 } });
+  assert.deepEqual(watching.limits, LIMITS);
+  assert.equal(watching.clock?.playerId, 'p0');
+});
+
+test('without a clock the server’s warning event is the fallback, and a clock wins when both exist', () => {
+  const warned = run(fresh(), started(wire()), { type: 'afk_warning', payload: { playerId: 'p0', secondsRemaining: 4, expiresAt: 1 }, at: 10_000 });
+  const f = afkCountdown(warned, 10_000)!;
+  assert.deepEqual([f.source, f.action, f.secondsLeft, f.warning, f.fraction], ['warning', null, 4, true, null]);
+  const both = run(warned, { type: 'turn_clock', payload: { ...SERVER_CLOCK, deadline: 1_015_000 }, at: 500 });
+  assert.equal(afkCountdown(both, 10_000)!.source, 'clock');
+});
+
+test('the countdown shows only while a match is being played', () => {
+  assert.equal(afkCountdown(fresh(), 0), null);
+  assert.equal(afkCountdown(run(fresh(), startedAt(500), { type: 'game_over', payload: {} }), 0), null);
+});

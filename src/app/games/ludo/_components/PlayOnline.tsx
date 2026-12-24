@@ -9,9 +9,10 @@ async function mint(): Promise<Minted> {
   const res = await fetch('/api/mockHostedServer/session', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    // Ask for relaxed turn timeouts: the server default is 15 s per turn, which is very tight when you drive two windows by hand.
-    // The dev mock route ignores this unless it passes `afkConfig` on (see the README); the server default then applies.
-    body: JSON.stringify({ game: 'ludo', matchType: 'matchmaking', afkConfig: { timeoutMs: 120_000, warnMs: 90_000 } }),
+    // Ask for comfortable turn limits, per action: the server default is 15 s each, which is very tight when you drive two
+    // windows by hand. This travels as the session's `gameRules.afk` (Ludo's own setting, see src/lib/games/ludo/afk.ts).
+    // The dev mock route only forwards it after the small patch in this folder's README; until then the default applies.
+    body: JSON.stringify({ game: 'ludo', matchType: 'matchmaking', gameRules: { afk: { rollTimeoutMs: 30_000, moveTimeoutMs: 45_000 } } }),
   });
   const data = await res.json().catch(() => null);
   if (!res.ok || typeof data?.redirectUrl !== 'string') throw new Error(data?.error ?? `Could not create a session (${res.status}).`);
@@ -45,7 +46,7 @@ export function PlayOnline() {
   return (
     <section className="ludo-card" aria-labelledby="ludo-online-h">
       <h2 id="ludo-online-h">Play online</h2>
-      <p className="ludo-sub">Uses the mock hosted server to get session tokens. Live games run on the real Ludo server handlers. Heads up: the server removes a player who does not act in time (15 seconds per turn by default), and the other player wins.</p>
+      <p className="ludo-sub">Uses the mock hosted server to get session tokens. Live games run on the real Ludo server handlers. Heads up: the server removes a player who does not act in time (15 seconds per action by default), and the other player wins.</p>
       <div className="ludo-row">
         <button type="button" className="ludo-btn" data-variant="primary" onClick={findMatch} disabled={busy !== null}>
           {busy === 'one' ? 'Finding a match…' : 'Find a match'}

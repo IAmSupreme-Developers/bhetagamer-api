@@ -74,8 +74,15 @@ everything else is just "walk the ring in order" from there.
   color:   LudoColor;      // YOUR color for this connection
   state:   LudoGameState;  // full initial state — see below
   rules:   LudoRules;      // the ruleset this specific match is using
+  afk?:    TurnLimits;     // the turn limits the server enforces for this match (section 5)
+  clock?:  TurnClock | null; // the clock running right now: the first player's roll
+  serverNow?: number;      // the server's time (ms since epoch) when this was sent
 }
 ```
+
+`afk`, `clock` and `serverNow` are also sent in `game:reconnected` and
+`game:spectate:joined`, so a client that comes back mid-turn can resume its
+countdown. They are optional: a client that ignores them keeps working.
 
 ### `LudoGameState` — the object you render from, every time it updates
 
@@ -122,6 +129,24 @@ Purely cosmetic sequencing (e.g. "now play the dice-roll animation, now
 show the number, now let them pick a token"). Safe to ignore entirely
 if your UI doesn't need staged animation — `ludo:rolled` and
 `ludo:moved` (below) already carry the real state changes.
+
+### `ludo:turn_clock` — who must act now, and by when
+
+```ts
+{
+  playerId:  string;              // whose clock this is
+  action:    'roll' | 'move';     // what they must do: roll the die, or move a token
+  timeoutMs: number;              // the limit for this action (after clamping)
+  warnMs:    number;              // when the server's own warning would fire
+  deadline:  number;              // server time (ms since epoch) when the clock runs out
+  serverNow: number;              // server time when this was sent
+}
+```
+
+Sent every time a turn hands over: after a roll that leaves a token to move
+(the **move** clock), after a roll that passes the turn, after a move, and
+after a forfeit (the next player's **roll** clock). The previous clock is
+over as soon as the next `ludo:rolled` / `ludo:moved` arrives.
 
 ### `ludo:rolled` — a player rolled the dice
 
@@ -190,13 +215,77 @@ this turn (`state.currentTurn` matches their index, `state.rolled` is
 
 ---
 
-## 5. AFK timeout — tenant-configurable
+## 5. Turn limits (AFK) — set per action, once, when the session is created
 
-By default, a player who goes inactive mid-turn is warned, then
-forfeited after **15 seconds** (`15_000` ms). You can override this per
-session.
+A player who does not act in time is warned, then removed and the others
+carry on (with two players the other one wins, reason `afk_timeout`).
+There are two kinds of action, and each has its own limit:
 
-Pass `afkConfig` alongside your existing session-creation request:
+| Action | When it starts | Default |
+| --- | --- | --- |
+| **roll** | it is your turn and you have not rolled | 15 s |
+| **move** | you rolled and have a token to move | 15 s |
+
+Set them per session with `gameRules.afk`. Ludo reads and validates this
+itself; the API passes `gameRules` through untouched:
+
+```http
+POST /api/v1/sessions
+{
+  "game": "ludo",
+  ...
+  "gameRules": {
+    "afk": {
+      "rollTimeoutMs": 20000,
+      "moveTimeoutMs": 60000
+    }
+  }
+}
+```
+
+- `rollTimeoutMs`, `moveTimeoutMs`: the limit for that action.
+- `rollWarnMs`, `moveWarnMs` (optional): how far into the turn the server's
+  warning fires. Default: 75% of that action's limit. Always at least 1 s
+  after the start and 1 s before the timeout.
+
+**The server's bounds win.** Each limit is cut to **5 s to 300 s**; a value
+outside that range is adjusted, not rejected, and the match then reports
+`afk.clamped: true`. A field that is missing or not a finite number is
+ignored on its own; the others still apply.
+
+**Precedence, per action:** `gameRules.afk` first, then the shared
+`afkConfig` field below (it applies to both actions), then the 15 s default.
+
+### What your client should do with it
+
+The values that were actually applied (after clamping) arrive with
+`game:started`, `game:reconnected` and `game:spectate:joined` as
+`afk: { rollMs, rollWarnMs, moveMs, moveWarnMs, clamped }`. Use those, never
+the numbers you asked for.
+
+Do not wait for the server's `ludo:afk_warning` to draw the countdown: it
+arrives late by design. Count down yourself from `ludo:turn_clock`:
+
+1. On arrival, note your own clock `at` and compute
+   `offset = serverNow - at`.
+2. The deadline on your device is `deadline - offset`. This stays correct
+   even if the device clock is wrong, because only the difference measured
+   at arrival is used.
+3. Show zero a little **early** (we use 500 ms), because the message took
+   time to reach you and the server's clock started before it did.
+4. Show your warning when `timeoutMs - warnMs` or less remains.
+
+The server is the only authority. Your countdown is a display: reaching zero
+must not end the turn or remove anyone; the server does that. Keep handling
+`ludo:afk_warning` as a fallback (an older server, a missed event).
+
+This repository's test page (`/games/ludo`) implements exactly this; see
+`src/app/games/ludo/_lib/machine.ts` (`afkCountdown`).
+
+### The shared `afkConfig` field (still supported)
+
+Pass `afkConfig` alongside your existing session-creation request to set
+**one** limit for both actions:
 
 ```http
 POST /api/v1/sessions
@@ -210,21 +299,15 @@ POST /api/v1/sessions
 }
 ```
 
-- `timeoutMs` — how long an inactive turn runs before that player is
+- `timeoutMs`: how long an inactive turn runs before that player is
   forfeited.
-- `warnMs` — when the "about to forfeit" warning fires. Must be less
-  than `timeoutMs`; if it isn't, the platform silently corrects it
-  rather than rejecting the request.
+- `warnMs`: when the warning fires. Must be less than `timeoutMs`; if it
+  isn't, the platform silently corrects it rather than rejecting the request.
 
-Both values are clamped to a platform-safe range (currently 5s–300s)
-regardless of what's requested — an absurdly low or high value doesn't
-error, it's just adjusted to the nearest valid bound. Omit `afkConfig`
-entirely to use the 15s/11.25s default.
-
-The resolved values (whatever was actually applied, after clamping) are
-echoed back in the session-creation response under `afkConfig`, same as
-the existing `matchConfig` field already works — check that if you want
-to confirm exactly what took effect.
+Both values are clamped to a platform-safe range (currently 5 s to 300 s)
+regardless of what's requested. The resolved values are echoed back in the
+session-creation response under `afkConfig`. Omit it, and `gameRules.afk`,
+to use the 15 s defaults.
 
 ## 6. What tenants do *not* need to worry about
 

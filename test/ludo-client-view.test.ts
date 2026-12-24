@@ -98,3 +98,41 @@ test('resignation, an unknown reason, and no winner at all each get an honest se
   assert.equal(endedText(over('p0', 'player', { winner: undefined, winners: [], reason: 'afk_timeout' })), 'The game ended: a player ran out of time.');
   assert.equal(endedText(game()), 'The game has ended.'); // not over yet: no outcome
 });
+
+// ── the countdown wording and the limits line ──────────────────────────────────────────────────────
+import { countdownText, limitsText } from '../src/app/games/ludo/_lib/view';
+import { afkCountdown } from '../src/app/games/ludo/_lib/machine';
+import type { Countdown } from '../src/app/games/ludo/_lib/machine';
+
+const cd = (over: Partial<Countdown>): Countdown => ({ playerId: 'p0', action: 'roll', remainingMs: 4000, secondsLeft: 4, warning: true, expired: false, fraction: 0.2, source: 'clock', ...over });
+
+test('countdown wording: my roll, my move, an unknown action (server warning only), and an opponent', () => {
+  const me = game();
+  assert.equal(countdownText(me, cd({ action: 'roll' })), 'Your turn: roll the die. 4s left before you are removed.');
+  assert.equal(countdownText(me, cd({ action: 'move' })), 'Pick a token: 4s left before you are removed.');
+  assert.equal(countdownText(me, cd({ action: null, source: 'warning' })), 'Your move: 4s left before you are removed.');
+  assert.equal(countdownText(me, cd({ playerId: 'p1', action: 'roll' })), 'Bob has 4s left.');
+});
+
+test('countdown wording at zero: it never claims the page removed anyone', () => {
+  const me = game();
+  assert.equal(countdownText(me, cd({ expired: true, secondsLeft: 0 })), 'Time is up. Waiting for the server…');
+  assert.equal(countdownText(me, cd({ playerId: 'p1', expired: true, secondsLeft: 0 })), 'Bob’s time is up.');
+  assert.equal(countdownText(game(() => {}, 'viewer', 'spectator'), cd({ playerId: 'p0', action: 'roll' })), 'Ann has 4s left.', 'a spectator is never addressed as "you"');
+});
+
+test('the limits line: what the server enforces, per action, and when the tenant asked for too much', () => {
+  assert.equal(limitsText(game()), 'not sent by this server');
+  const withLimits = (clamped: boolean) => run(initialClientState({ playerId: 'p0', role: 'player' }), { type: 'started', payload: { roomId: 'r', players: PLAYERS, color: 'red', state: toWire(initialState(['p0', 'p1'])), rules: LUDO_RULES, afk: { rollMs: 15_000, rollWarnMs: 11_250, moveMs: 30_000, moveWarnMs: 22_500, clamped } } });
+  assert.equal(limitsText(withLimits(false)), 'roll 15s (warning at 11.3s), move 30s (warning at 22.5s)');
+  assert.match(limitsText(withLimits(true)), /cut to the server maximum$/);
+});
+
+test('countdown and wording agree end to end on a real payload', () => {
+  const s = run(initialClientState({ playerId: 'p0', role: 'player' }), {
+    type: 'started', at: 500,
+    payload: { roomId: 'r', players: PLAYERS, color: 'red', state: toWire(initialState(['p0', 'p1'])), rules: LUDO_RULES, afk: { rollMs: 15_000, rollWarnMs: 11_250, moveMs: 30_000, moveWarnMs: 22_500, clamped: false }, clock: { playerId: 'p0', action: 'roll', timeoutMs: 15_000, warnMs: 11_250, deadline: 1_015_000 }, serverNow: 1_000_000 },
+  });
+  assert.equal(afkCountdown(s, 5_000)!.warning, false);
+  assert.equal(countdownText(s, afkCountdown(s, 13_000)!), 'Your turn: roll the die. 2s left before you are removed.');
+});

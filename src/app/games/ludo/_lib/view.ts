@@ -3,7 +3,7 @@
  * tested without rendering anything.
  */
 import { legalMoves, nameOf, canRoll, isMyTurn, myRank, turnPlayerId, verdictFor } from './machine';
-import type { ClientState } from './machine';
+import type { ClientState, Countdown } from './machine';
 
 export interface Status {
   text: string;
@@ -110,4 +110,27 @@ export function waitingText(s: ClientState): { title: string; body: string } {
     case 'left': return { title: 'You left the queue', body: 'You can look for a match again.' };
     default: return { title: 'Connecting…', body: '' };
   }
+}
+
+/** The AFK banner text for a running countdown (the player's own turn is addressed directly). */
+export function countdownText(s: ClientState, c: Countdown): string {
+  const mine = c.playerId === s.playerId && s.role === 'player';
+  const who = nameOf(s, c.playerId) || 'A player';
+  if (c.expired) return mine ? 'Time is up. Waiting for the server…' : `${who}’s time is up.`;
+  const n = c.secondsLeft;
+  const secs = `${n}s`;
+  if (mine) {
+    if (c.action === 'roll') return `Your turn: roll the die. ${secs} left before you are removed.`;
+    if (c.action === 'move') return `Pick a token: ${secs} left before you are removed.`;
+    return `Your move: ${secs} left before you are removed.`;
+  }
+  return `${who} has ${secs} left.`;
+}
+
+/** The turn limits the server enforces, as one line for the check panel. */
+export function limitsText(s: ClientState): string {
+  const l = s.limits;
+  if (!l) return 'not sent by this server';
+  const sec = (ms: number) => `${Math.round(ms / 100) / 10}s`;
+  return `roll ${sec(l.rollMs)} (warning at ${sec(l.rollWarnMs)}), move ${sec(l.moveMs)} (warning at ${sec(l.moveWarnMs)})${l.clamped ? ', cut to the server maximum' : ''}`;
 }

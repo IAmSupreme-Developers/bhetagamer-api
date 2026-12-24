@@ -11,7 +11,7 @@ function useNow(active: boolean): number {
   useEffect(() => {
     if (!active) return;
     setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 250);
+    const id = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(id);
   }, [active]);
   return now;
@@ -19,7 +19,7 @@ function useNow(active: boolean): number {
 
 export function LudoGame({ token, claims, spectateRoomId }: { token: string; claims: TokenClaims; spectateRoomId: string | null }) {
   const { session, state } = useLudoSession(token, claims, spectateRoomId);
-  const now = useNow(state.afk !== null);
+  const now = useNow(state.clock !== null || state.afk !== null);
   return (
     <Page>
       <h1 className="ludo-title">Ludo</h1>

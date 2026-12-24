@@ -43,6 +43,48 @@ export interface Agreement {
   last: string | null;
 }
 
+/** How long a player has to act, per action: what the SERVER enforces (already clamped), sent with game:started. */
+export interface TurnLimits {
+  rollMs: number;
+  rollWarnMs: number;
+  moveMs: number;
+  moveWarnMs: number;
+  /** The tenant asked for something outside the server's bounds and it was cut to fit. */
+  clamped: boolean;
+}
+
+/**
+ * The clock of whoever must act now. `deadline` is in THIS device's time: the server's deadline moved by the offset
+ * between the two clocks, measured when the event arrived (server `serverNow` minus our own `at`). It still ignores
+ * the one-way delay of that message, which is why the countdown shown is shortened by CLOCK_MARGIN_MS.
+ */
+export interface TurnClock {
+  playerId: string;
+  action: 'roll' | 'move';
+  timeoutMs: number;
+  warnMs: number;
+  deadline: number;
+}
+
+/** What the page shows for a running clock. */
+export interface Countdown {
+  playerId: string;
+  /** null when it comes from the server's warning event (an older server, no clock event). */
+  action: 'roll' | 'move' | null;
+  remainingMs: number;
+  secondsLeft: number;
+  /** Inside the warning window: the server would warn by now. */
+  warning: boolean;
+  /** Our countdown reached zero. The server decides what happens next; the page never removes anyone. */
+  expired: boolean;
+  /** 1 = full turn left, 0 = none; null without a clock. For a progress bar. */
+  fraction: number | null;
+  source: 'clock' | 'warning';
+}
+
+/** The countdown hits zero this long BEFORE the server's deadline, so a player never sees time left and is then removed. */
+export const CLOCK_MARGIN_MS = 500;
+
 export interface ClientState {
   role: 'player' | 'spectator';
   playerId: string;
@@ -66,7 +108,12 @@ export interface ClientState {
   lastRoll: { playerId: string; dice: number; seq: number } | null;
   agreement: Agreement;
   outcome: Outcome | null;
+  /** From the server's `ludo:afk_warning` event: the fallback when there is no clock. */
   afk: { playerId: string; deadline: number } | null;
+  /** The limits the server enforces for this room, or null from a server that does not send them. */
+  limits: TurnLimits | null;
+  /** The running clock (see TurnClock), or null between turns and with a server that does not send it. */
+  clock: TurnClock | null;
   offlinePlayers: string[];
   spectators: number;
   /** False when the server's rules major is newer than this package: no local checks, the server decides. */
@@ -97,6 +144,8 @@ export function initialClientState(init: { playerId: string; role: 'player' | 's
     agreement: { agreed: 0, disagreed: 0, last: null },
     outcome: null,
     afk: null,
+    limits: null,
+    clock: null,
     offlinePlayers: [],
     spectators: 0,
     prediction: true,
@@ -114,10 +163,11 @@ export type Action =
   | { type: 'connect_error'; code?: string; message: string }
   | { type: 'waiting'; kind: WaitingKind; roomCode?: string }
   | { type: 'room_created'; roomId: string; roomCode: string }
-  | { type: 'started'; payload: any }
-  | { type: 'resumed'; payload: any }
+  | { type: 'started'; payload: any; at?: number }
+  | { type: 'resumed'; payload: any; at?: number }
+  | { type: 'turn_clock'; payload: any; at: number }
   | { type: 'resume_failed' }
-  | { type: 'spectating'; payload: any }
+  | { type: 'spectating'; payload: any; at?: number }
   | { type: 'spectator_count'; count: number }
   | { type: 'roll_request' }
   | { type: 'move_request'; tokenId: string }
@@ -292,8 +342,25 @@ const JOIN_PROBLEMS: Record<string, JoinProblem> = {
 };
 const FATAL_CODES = new Set(['PLAYER_NOT_IN_SESSION']);
 
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function parseLimits(raw: any): TurnLimits | null {
+  if (!raw || typeof raw !== 'object') return null;
+  if (![raw.rollMs, raw.rollWarnMs, raw.moveMs, raw.moveWarnMs].every((n) => isNum(n) && n > 0)) return null;
+  return { rollMs: raw.rollMs, rollWarnMs: raw.rollWarnMs, moveMs: raw.moveMs, moveWarnMs: raw.moveWarnMs, clamped: raw.clamped === true };
+}
+
+/** A clock event or payload field -> the clock in this device's time. `at` is when it reached us. Null if unusable. */
+function parseClock(raw: any, serverNow: unknown, at: unknown): TurnClock | null {
+  if (!raw || typeof raw !== 'object') return null;
+  if (typeof raw.playerId !== 'string' || (raw.action !== 'roll' && raw.action !== 'move')) return null;
+  if (!isNum(raw.deadline) || !isNum(raw.timeoutMs) || !isNum(raw.warnMs) || !isNum(serverNow) || !isNum(at)) return null;
+  const offset = serverNow - at; // server clock minus ours, ignoring the message's travel time
+  return { playerId: raw.playerId, action: raw.action, timeoutMs: raw.timeoutMs, warnMs: raw.warnMs, deadline: raw.deadline - offset };
+}
+
 /** Common to game:started, game:reconnected and game:spectate:joined. */
-function adopt(state: ClientState, p: any): ClientState {
+function adopt(state: ClientState, p: any, at?: number): ClientState {
   const rules = rulesFrom(p?.rules);
   const relation = compareRules(p?.rulesVersion);
   const prediction = relation !== 'server_newer';
@@ -316,6 +383,8 @@ function adopt(state: ClientState, p: any): ClientState {
     outcome: null,
     notice: null,
     agreement: addAgreement(state.agreement, first),
+    limits: parseLimits(p?.afk),
+    clock: parseClock(p?.clock, p?.serverNow, at),
   };
 }
 
@@ -351,10 +420,10 @@ export function reduce(state: ClientState, action: Action): ClientState {
       return { ...state, roomId: action.roomId, roomCode: action.roomCode, phase: 'waiting', waiting: { kind: 'host', roomCode: action.roomCode } };
 
     case 'started':
-      return { ...adopt(state, action.payload), afk: null };
+      return { ...adopt(state, action.payload, action.at), afk: null };
 
     case 'resumed': {
-      const next = adopt(state, action.payload);
+      const next = adopt(state, action.payload, action.at);
       const w = action.payload?.afkWarning;
       return { ...next, afk: w && Number.isFinite(w.expiresAt) ? { playerId: w.playerId, deadline: w.expiresAt } : null };
     }
@@ -367,7 +436,7 @@ export function reduce(state: ClientState, action: Action): ClientState {
       return { ...state, resuming: false };
 
     case 'spectating':
-      return { ...adopt({ ...state, role: 'spectator' }, action.payload), spectators: Number.isFinite(action.payload?.spectatorCount) ? action.payload.spectatorCount : state.spectators, afk: null };
+      return { ...adopt({ ...state, role: 'spectator' }, action.payload, action.at), spectators: Number.isFinite(action.payload?.spectatorCount) ? action.payload.spectatorCount : state.spectators, afk: null };
 
     case 'spectator_count':
       return { ...state, spectators: action.count };
@@ -397,6 +466,7 @@ export function reduce(state: ClientState, action: Action): ClientState {
         pending: state.pending?.kind === 'roll' ? null : state.pending,
         lastRoll: dice !== null && typeof p.playerId === 'string' ? { playerId: p.playerId, dice, seq: (state.lastRoll?.seq ?? 0) + 1 } : state.lastRoll,
         afk: null,
+        clock: null,
         agreement: addAgreement(state.agreement, verdict),
       };
     }
@@ -414,8 +484,14 @@ export function reduce(state: ClientState, action: Action): ClientState {
         shown: server,
         pending: state.pending?.kind === 'move' ? null : state.pending,
         afk: null,
+        clock: null,
         agreement: addAgreement(state.agreement, verdict),
       };
+    }
+
+    case 'turn_clock': {
+      const clock = parseClock(action.payload, action.payload?.serverNow, action.at);
+      return clock ? { ...state, clock } : state; // a malformed event changes nothing
     }
 
     case 'phase':
@@ -432,6 +508,7 @@ export function reduce(state: ClientState, action: Action): ClientState {
         shown: server ?? state.confirmed,
         pending: null,
         afk: null,
+        clock: null,
         players: state.players.filter((x) => x.id !== p?.playerId),
         notice: note,
       };
@@ -453,6 +530,7 @@ export function reduce(state: ClientState, action: Action): ClientState {
         pending: null,
         shown: state.confirmed,
         afk: null,
+        clock: null,
         outcome: { winnerId: winner, winners, reason: typeof p.reason === 'string' ? p.reason : 'game_over' },
       };
     }
@@ -501,4 +579,34 @@ export function verdictFor(s: ClientState): Verdict | null {
 export function myRank(s: ClientState): number | null {
   const me = s.confirmed?.players.find((p) => p.id === s.playerId);
   return me && me.rank !== undefined ? me.rank : null;
+}
+
+/**
+ * What the AFK banner and bar should show right now, computed on this device so it is smooth and does not wait for the
+ * server's late warning. `now` is this device's clock (Date.now()), passed in so this stays pure. Falls back to the
+ * server's own warning event (`state.afk`) when no clock has been announced. Display only: nothing here ends a turn.
+ */
+export function afkCountdown(s: ClientState, now: number): Countdown | null {
+  if (s.phase !== 'playing') return null;
+  if (s.clock) {
+    const c = s.clock;
+    const remaining = c.deadline - now - CLOCK_MARGIN_MS;
+    const shown = Math.max(0, remaining);
+    return {
+      playerId: c.playerId,
+      action: c.action,
+      remainingMs: shown,
+      secondsLeft: Math.ceil(shown / 1000),
+      warning: remaining <= c.timeoutMs - c.warnMs, // the server warns warnMs into the turn
+      expired: remaining <= 0,
+      fraction: Math.min(1, shown / c.timeoutMs),
+      source: 'clock',
+    };
+  }
+  if (s.afk) {
+    const remaining = s.afk.deadline - now;
+    const shown = Math.max(0, remaining);
+    return { playerId: s.afk.playerId, action: null, remainingMs: shown, secondsLeft: Math.ceil(shown / 1000), warning: true, expired: remaining <= 0, fraction: null, source: 'warning' };
+  }
+  return null;
 }

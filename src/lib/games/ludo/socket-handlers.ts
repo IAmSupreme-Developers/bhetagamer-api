@@ -9,11 +9,12 @@ import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
 import { publicPlayers } from '../shared/multi/seat-guards';
 import { startAfkTimer, clearAfkTimer } from '../shared/multi/afk-timers';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
-import { getMatchConfig, getAfkConfig } from '../shared/game-configs';
+import { getMatchConfig } from '../shared/game-configs';
 import socketEventbus from '@/lib/socket/eventbus';
 import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPayload, HostedCreateTicketPayload, HostedAddPlayerPayload, HostedPromoteTicketPayload } from '@/lib/socket/eventbus';
 import type { GameType, MatchGroup, MatchPlayer } from '../../gaas/types';
 import { LudoGameState, startState, rollAction, moveAction, removeAction, migrateLegacyGameData } from './actions';
+import { LudoAction, LudoAfkLimits, TurnClock, afkFor, legacyLimits, resolveLudoAfk } from './afk';
 import { LUDO_RULES, LUDO_COLORS, LudoColor, LudoRules } from './rules';
 import type { BotBiasMap } from '../shared/bot-bias';
 
@@ -21,27 +22,20 @@ const GAME: GameType = 'ludo';
 const AFK_WARN_EVENT  = 'ludo:afk_warning';
 
 /**
- * 🐛 Real feature added, not just a tweak — AFK timing used to be two
- * hardcoded constants (60_000/45_000), same as every other migrated
- * game, with no way for a tenant to customize it. Now resolved per-room
- * from whichever connected player's session token carries an
- * afkConfig override (set via POST /api/v1/sessions' own afkConfig
- * field, already platform-bounds-clamped by the time it reaches here —
- * see resolveAfkConfig in shared/game-configs.ts), falling back to
- * ludo's own registered default (15_000/11_250 — see GAME_AFK_CONFIGS)
- * when no session carries one. Resolved ONCE per room, at the moment
- * the room actually starts, and stored on the room's own gameData
- * (afkTimeoutMs/afkWarnMs) — every later startAfkTimer call for that
- * room reads the room's own stored values, not re-deriving from
- * whichever socket happens to trigger a given handler.
+ * Per-action turn limits for this room (see afk.ts). The first connected player's session that carries a value wins,
+ * same "first socket wins" rule as before: `afkConfig` (the shared platform field) and `gameRules.afk` (Ludo's own,
+ * per action). Ludo's own default applies when neither is set, so this no longer reads the shared per-game default.
  */
-function resolveRoomAfkConfig(sockets: (Socket | null | undefined)[]): { timeoutMs: number; warnMs: number } {
+function resolveRoomLudoAfk(sockets: (Socket | null | undefined)[]): LudoAfkLimits {
+  let base: { timeoutMs: number; warnMs: number } | undefined;
+  let gameRules: unknown;
   for (const s of sockets) {
     if (!s) continue;
     const session = requireSession(s);
-    if (session?.afkConfig) return session.afkConfig;
+    if (!base && session?.afkConfig) base = session.afkConfig;
+    if (gameRules === undefined && session?.gameRules) gameRules = session.gameRules;
   }
-  return getAfkConfig(GAME);
+  return resolveLudoAfk(base, gameRules);
 }
 
 /**
@@ -88,6 +82,11 @@ interface LudoGameData extends BaseGameData {
    *  room's whole lifetime. */
   afkTimeoutMs: number;
   afkWarnMs:    number;
+  /** Per-action limits (roll, move), resolved once per room by resolveRoomLudoAfk. Optional only for rooms persisted
+   *  before this existed: read it through limitsOf(). afkTimeoutMs/afkWarnMs above hold the ROLL pair. */
+  afk?:         LudoAfkLimits;
+  /** The clock currently running, so a reconnecting or spectating client can resume its countdown. */
+  clock?:       TurnClock | null;
   /** Resolved once per room by resolveBotBias — same treatment as
    *  afkTimeoutMs/afkWarnMs above (resolved from sockets at start,
    *  persisted here so a later Redis rehydrate doesn't need live
@@ -97,6 +96,7 @@ interface LudoGameData extends BaseGameData {
 }
 
 const rulesOf = (gd: LudoGameData): LudoRules => gd.rules ?? LUDO_RULES;
+const limitsOf = (gd: LudoGameData): LudoAfkLimits => gd.afk ?? legacyLimits(gd.afkTimeoutMs, gd.afkWarnMs);
 
 // Redis rehydrate. gameData is now plain JSON (gameState + rules), so there is nothing to rebuild. This only
 // migrates a room persisted by the previous version, whose gameData still carried a serialized `engine`
@@ -171,13 +171,30 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       playerId: loserId, reason: 'afk_timeout', state: gd.gameState,
     });
 
-    // Re-arm the timer for whoever's turn it now is — nothing else will,
+    // Re-arm the clock for whoever's turn it now is (their roll) — nothing else will,
     // since no move event fired to trigger the usual restart.
-    const freshRoom = gameStateManager.getRoom(roomId);
-    if (freshRoom && freshRoom.state === 'playing' && gd.afkTimeoutEnabled) {
-      startAfkTimer(roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: gd.afkTimeoutMs, warnMs: gd.afkWarnMs });
-    }
+    armClock(roomId, gd, 'roll');
   };
+
+  /**
+   * (Re)starts the AFK clock for whoever's turn it is, for ONE kind of action, and tells every client when it runs out.
+   * The limit is that action's own (afk.ts), and `ludo:turn_clock` carries a server deadline so clients can count down
+   * by themselves instead of waiting for the late warning event (which stays as the fallback). The server is the only
+   * authority: the clients just display. Every place that hands the turn on goes through here.
+   */
+  function armClock(roomId: string, gd: LudoGameData, action: LudoAction): void {
+    if (!gd.afkTimeoutEnabled) return;
+    const room = gameStateManager.getRoom(roomId);
+    if (!room || room.state !== 'playing') return;
+    const limit = afkFor(limitsOf(gd), action);
+    const now   = Date.now(); // taken before the timer starts, so the announced deadline is never later than the real one
+    clearAfkTimer(roomId);
+    startAfkTimer(roomId, ns, AFK_WARN_EVENT, onAfkForfeit, limit);
+    const clock: TurnClock = { playerId: room.players[room.currentTurn]?.id ?? '', action, timeoutMs: limit.timeoutMs, warnMs: limit.warnMs, deadline: now + limit.timeoutMs };
+    gd.clock = clock;
+    gameStateManager.setGameData(roomId, gd);
+    ns.to(roomId).emit('ludo:turn_clock', { ...clock, serverNow: now });
+  }
 
   // ── Start game ─────────────────────────────────────────────────────────────
   const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups, matchGroups }: {
@@ -189,17 +206,25 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
 
     const botBias   = resolveBotBias(sockets);
     const gameState = startState(players.map(p => p.id), colors, LUDO_RULES);
-    const afkConfig = resolveRoomAfkConfig(sockets);
+    const afk       = resolveRoomLudoAfk(sockets);
+    const startedAt = Date.now(); // the first roll's clock is armed inside createGameRoom: never announce a later deadline than the real one
 
     const { room } = createGameRoom({
       game: GAME, players, sockets, groups,
       namespace: ns, sessionId,
-      initialGameData: { gameState, rules: LUDO_RULES, afkTimeoutMs: afkConfig.timeoutMs, afkWarnMs: afkConfig.warnMs, botBias },
+      initialGameData: { gameState, rules: LUDO_RULES, afkTimeoutMs: afk.rollMs, afkWarnMs: afk.rollWarnMs, afk, botBias },
       afk: afkTimeoutEnabled
-        ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: { timeoutMs: afkConfig.timeoutMs, warnMs: afkConfig.warnMs } }
+        ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: afkFor(afk, 'roll') }
         : undefined,
       matchGroups,
     });
+
+    // The first roll's clock (armed above by createGameRoom), recorded so it can be sent now and on reconnect.
+    const clock: TurnClock | null = afkTimeoutEnabled
+      ? { playerId: players[0]?.id ?? '', action: 'roll', timeoutMs: afk.rollMs, warnMs: afk.rollWarnMs, deadline: startedAt + afk.rollMs }
+      : null;
+    const live = gameStateManager.getRoom(room.id);
+    if (live) { const gd = live.gameData as LudoGameData; gd.clock = clock; gameStateManager.setGameData(room.id, gd); }
 
     sockets.forEach((s, i) => {
       s?.emit('game:started', {
@@ -208,6 +233,9 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
         color:   colors[i],
         state:   gameState,
         rules:   LUDO_RULES,
+        afk,
+        clock,
+        serverNow: Date.now(),
       });
     });
 
@@ -550,9 +578,7 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
         setTimeout(() => {
           ns.to(data.roomId).emit('ludo:phase', { name: 'roll_prompt' });
           // Only if nothing happened meanwhile (a faster roll, move or forfeit re-armed the clock itself) and the game goes on.
-          if (gd.afkTimeoutEnabled && gd.gameState === rolledState && !rolledState.gameOver) {
-            startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: gd.afkTimeoutMs, warnMs: gd.afkWarnMs });
-          }
+          if (gd.gameState === rolledState && !rolledState.gameOver) armClock(data.roomId, gd, 'roll');
         }, ANIM.ROLL + ANIM.SHOW_NUMBER);
       } else {
         // Delay choose_pawn until roll animation + show_number completes
@@ -560,10 +586,8 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
           ns.to(data.roomId).emit('ludo:phase', { name: 'choose_pawn' });
         }, ANIM.ROLL + ANIM.SHOW_NUMBER);
 
-        if (gd.afkTimeoutEnabled) {
-          clearAfkTimer(data.roomId);
-          startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: gd.afkTimeoutMs, warnMs: gd.afkWarnMs });
-        }
+        // They now have to MOVE: that action's own limit.
+        armClock(data.roomId, gd, 'move');
       }
 
       if (result.gameOver) emitGameOver(data.roomId, result.winners[0], 'game_over');
@@ -614,11 +638,11 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       const captureDelay = hasCapture ? ANIM.PAWN_CAPTURE : 0;
       const totalDelay   = moveDelay + captureDelay + ANIM.TURN_HANDOFF;
 
+      const movedState = gd.gameState;
       setTimeout(() => {
         ns.to(data.roomId).emit('ludo:phase', { name: 'roll_prompt' });
-        if (gd.afkTimeoutEnabled) {
-          startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: gd.afkTimeoutMs, warnMs: gd.afkWarnMs });
-        }
+        // The next player's ROLL clock, unless something faster already took the turn on (that action re-armed it).
+        if (gd.gameState === movedState) armClock(data.roomId, gd, 'roll');
       }, totalDelay);
     });
 
@@ -627,10 +651,10 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       const gd = room.gameData as LudoGameData;
       // state + rules mirror game:started, so a client that dropped and came
       // back can rebuild the board from this alone (see LUDO_TENANT_INTEGRATION.md).
-      return { color: p?.color, state: gd.gameState, rules: LUDO_RULES };
+      return { color: p?.color, state: gd.gameState, rules: LUDO_RULES, afk: limitsOf(gd), clock: gd.clock ?? null, serverNow: Date.now() };
     }, (socketId) => matchmaker.leaveQueueBySocketId(GAME, socketId), (room) => {
       const gd = room.gameData as LudoGameData;
-      return { state: gd.gameState, rules: LUDO_RULES };
+      return { state: gd.gameState, rules: LUDO_RULES, afk: limitsOf(gd), clock: gd.clock ?? null, serverNow: Date.now() };
     });
   });
 };
