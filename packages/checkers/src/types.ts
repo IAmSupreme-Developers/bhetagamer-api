@@ -63,4 +63,4 @@ export type MoveResult =
 
 export type LegacyResult =
   | { ok: true; move: CkMove }
-  | { ok: false; reason: 'illegal_move' | 'ambiguous' };
+  | { ok: false; reason: 'illegal_move' };

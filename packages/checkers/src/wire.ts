@@ -20,7 +20,8 @@ function sameSet(a: readonly number[], b: readonly number[]): boolean {
 /**
  * Turn an old { from, to, captures? } into the one legal move it means. The captures list is only used to choose
  * between legal moves (as a set, a missing list meaning none) and is never applied, so it cannot delete anything.
- * No match gives 'illegal_move'; two routes to the same square that the list cannot tell apart give 'ambiguous'.
+ * No match gives 'illegal_move'. If two routes end on the same square and take the same pieces (a king going round a
+ * ring either way) they leave exactly the same position, so the first one is used.
  */
 export function findLegacyMove(state: CkState, legacy: LegacyMove): LegacyResult {
   if (typeof legacy !== 'object' || legacy === null) return { ok: false, reason: 'illegal_move' };
@@ -32,8 +33,8 @@ export function findLegacyMove(state: CkState, legacy: LegacyMove): LegacyResult
   const found = legalMoves(state, from).filter(
     (m) => m.path[m.path.length - 1] === to && sameSet(m.captures, wanted),
   );
-  if (found.length === 1) return { ok: true, move: found[0]! };
-  return { ok: false, reason: found.length === 0 ? 'illegal_move' : 'ambiguous' };
+  if (found.length === 0) return { ok: false, reason: 'illegal_move' };
+  return { ok: true, move: found[0]! };
 }
 
 /** The old server wording for how a game ended, so older apps keep seeing the strings they know. */

@@ -7,7 +7,9 @@ import { buildMatchPayload, groupsFromPlayers } from '../shared/multi/group-util
 import { createGameRoom } from '../shared/multi/room-factory';
 import { getMatchConfig } from '../shared/game-configs';
 import type { MatchGroup } from '@/lib/gaas/types';
-import { CheckersEngine, Board, Move, Player as CheckersPlayer } from '../../game-engine-multi/Engines/CheckersEngine';
+import { initialState, RULES_VERSION } from '@beta-gamer/checkers';
+import type { Cell, Player as CheckersPlayer } from '@beta-gamer/checkers';
+import { playMove, validMovesFor } from './move';
 import { startAfkTimer, clearAfkTimer } from '../shared/multi/afk-timers';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
 import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
@@ -19,10 +21,12 @@ const GAME = 'checkers' as const;
 const DEFAULT_ELO = 1200;
 const AFK_CFG = { timeoutMs: 90_000, warnMs: 60_000 };
 
+// Plain JSON only: the rules live in @beta-gamer/checkers and work on { board, turn, halfmoveClock } (see ./move.ts).
 interface CheckersGameData extends BaseGameData {
-  engine: CheckersEngine;
-  board: Board;
+  board: Cell[];
   currentPlayer: CheckersPlayer;
+  /** Plies since the last capture or man move (the draw rule). Rooms created before it existed have none: read it as 0. */
+  halfmoveClock?: number;
   playerColors: { [playerId: string]: CheckersPlayer };
   winner: CheckersPlayer | null;
   isDraw: boolean;
@@ -70,9 +74,9 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
     matchGroups?: MatchGroup[],
   ) => {
     const resolvedGroups = groups ?? groupsFromPlayers([player, p2]);
-    const engine = new CheckersEngine();
+    const start = initialState();
     const initialGameData: CheckersGameData = {
-      engine, board: engine.getBoard(), currentPlayer: 'red',
+      board: start.board, currentPlayer: start.turn, halfmoveClock: start.halfmoveClock,
       playerColors: { [player.id]: 'red', [p2.id]: 'black' },
       winner: null, isDraw: false, selectedPiece: null,
       afkTimeoutEnabled, sessionId,
@@ -90,7 +94,7 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
       matchGroups,
     });
 
-    const base = { roomId: room.id, players: publicPlayers(room.players), board: initialGameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled, afkTimeoutSeconds: 90 };
+    const base = { roomId: room.id, players: publicPlayers(room.players), board: initialGameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled, afkTimeoutSeconds: 90, rulesVersion: RULES_VERSION };
     socket.emit('game:started', { ...base, playerId: player.id, color: 'red' });
     opponentSocket?.emit('game:started', { ...base, playerId: p2.id, color: 'black' });
   };
@@ -282,12 +286,10 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
       const room = gameStateManager.getRoom(data.roomId);
       if (!room) { socket.emit('error', { message: 'Room not found' }); return; }
       const gd = room.gameData as CheckersGameData;
-      const engine = new CheckersEngine();
-      engine.loadState(gd.board, gd.currentPlayer);
-      socket.emit('game:valid_moves', { position: data.position, moves: engine.getValidMoves(data.position) });
+      socket.emit('game:valid_moves', { position: data.position, moves: validMovesFor(gd.board, gd.currentPlayer, gd.halfmoveClock, data.position) });
     });
 
-    socket.on('game:move', async (data: { roomId: string; move: Move; playerId: string }) => {
+    socket.on('game:move', async (data: { roomId: string; move: unknown; playerId: string }) => {
       const room = gameStateManager.getRoom(data.roomId);
       if (!room) { socket.emit('error', { message: 'Room not found' }); return; }
       if (room.state !== 'playing') { socket.emit('error', { message: 'Game is not in progress' }); return; }
@@ -296,21 +298,20 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
       if (player.id !== data.playerId) { socket.emit('error', { message: 'Not your turn' }); return; }
 
       const gameData = room.gameData as CheckersGameData;
-      const engine = new CheckersEngine();
-      engine.loadState(gameData.board, gameData.currentPlayer);
-      if (!engine.makeMove(data.move)) { socket.emit('error', { message: 'Invalid move' }); return; }
+      const result = playMove(gameData.board, gameData.currentPlayer, gameData.halfmoveClock, data.move);
+      if (!result) { socket.emit('error', { message: 'Invalid move' }); return; }
 
-      const result = engine.checkGameOver();
-      const newGameData: CheckersGameData = { ...gameData, engine, board: engine.getBoard(), currentPlayer: engine.getCurrentPlayer(), winner: result.winner, isDraw: result.isDraw, selectedPiece: null };
-      gameStateManager.updateGameState(data.roomId, newGameData, { move: data.move, playerId: data.playerId });
+      const newGameData: CheckersGameData = { ...gameData, board: result.board, currentPlayer: result.currentPlayer, halfmoveClock: result.halfmoveClock, winner: result.winner, isDraw: result.isDraw, selectedPiece: null };
+      // The recorded and broadcast move is the one that was applied (old { from, to, captures? } shape), never the client's own fields.
+      gameStateManager.updateGameState(data.roomId, newGameData, { move: result.move, playerId: data.playerId });
       gameStateManager.switchTurn(data.roomId);
 
-      ns.to(data.roomId).emit('game:move:made', { move: data.move, board: newGameData.board, currentTurn: room.currentTurn, moveHistory: room.moveHistory });
+      ns.to(data.roomId).emit('game:move:made', { move: result.move, board: newGameData.board, currentTurn: room.currentTurn, moveHistory: room.moveHistory });
       ns.to(data.roomId).emit('checkers:afk_warning_cleared');
 
       if (result.winner || result.isDraw) {
         const winner = result.winner ? Object.keys(gameData.playerColors).find(pid => gameData.playerColors[pid] === result.winner) : undefined;
-        emitGameOver(data.roomId, winner, result.winner ? (result.reason || 'victory') : (result.reason || 'draw'));
+        emitGameOver(data.roomId, winner, result.reason ?? (result.winner ? 'victory' : 'draw'));
         return;
       }
 
@@ -418,7 +419,7 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
     registerBaseHandlers(socket, ns, GAME, emitGameOver, (_s, room) => {
       const gd = room.gameData as CheckersGameData;
       const pid = room.players.find((p: Player) => p.socketId === _s.id)?.id;
-      return { color: gd.playerColors[pid ?? ''] };
+      return { color: gd.playerColors[pid ?? ''], rulesVersion: RULES_VERSION };
     }, (socketId) => {
       matchmaker.leaveQueueBySocketId(GAME, socketId);
     });

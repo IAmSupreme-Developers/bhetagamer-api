@@ -38,6 +38,7 @@ These come from the original engine, are verified by running it, and are reprodu
 3. **Removing a player who is not on turn can leave a pickup aimed at a seat that no longer exists**, after which the original engine's `canPlay` throws. The server only ever removes the player on turn (the AFK timer), so this cannot happen today; the differential test only removes the player on turn for that reason. The package returns `false` instead of throwing.
 4. A draw always ends the turn, even if the card drawn could be played.
 5. The check penalty is held in the handler (`pendingCheckPenalty`); if the player draws instead of playing, it stays pending until their next play.
+   **Fixed 25 Dec 2026:** until then the penalty was never charged. The handler set the flag after `updateGameState()` had saved the room, on an object the room no longer held (it builds a new one), so it was lost. The play now goes through `src/lib/games/chkobe/play-step.ts`, which records the flag before saving and refuses a bad play before charging anything (`test/chkobe-play-step.test.ts`). Decision made there: "second to last" is still judged after the penalty card is drawn, but a play that pays a penalty does not create a second one, because a player holding one card who owes a penalty would otherwise owe again after every play and could never win (a page cannot offer Check! to someone holding one card).
 
 ## Next steps
 

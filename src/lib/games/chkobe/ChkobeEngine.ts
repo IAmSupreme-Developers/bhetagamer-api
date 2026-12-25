@@ -156,6 +156,21 @@ export class ChkobeEngine {
     return tableCanPlay(this.table(), card, playerId, this.rules);
   }
 
+  /**
+   * The message playCard() would answer with if this play were refused, or null when it is allowed. Changes nothing,
+   * so a play can be checked before anything is charged for it (see play-step.ts).
+   */
+  validatePlay(playerId: string, cardId: string): string | null {
+    const s = this.state;
+    const playerIdx = s.players.findIndex(p => p.id === playerId);
+    if (playerIdx === -1) return 'Player not found';
+    if (playerIdx !== s.currentTurn) return 'Not your turn';
+    const card = s.players[playerIdx].hand.find(c => c.id === cardId);
+    if (!card) return 'Card not in hand';
+    if (s.gameOver) return 'Game is over';
+    return tableCanPlay(this.table(), card, playerId, this.rules) ? null : 'Invalid card';
+  }
+
   /** Play a card. Returns an error string or null on success. */
   playCard(playerId: string, cardId: string, declaredSuit?: Suit): string | null {
     const s = this.state;

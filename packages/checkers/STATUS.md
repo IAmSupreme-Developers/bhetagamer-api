@@ -25,29 +25,31 @@ Package version 0.1.0. Last updated 5 Dec 2026. Built to match the connect4 and 
 - applyMove rejects with `game_over` first (the old engine had no such check; the handler relied on the room state), then `illegal_move` for anything that is not exactly one legal move. legalMoves is empty once the game is over.
 - Results: `no_moves` (the side to move has no legal move, including having no pieces), `no_pieces` (loaded position where only the mover has pieces), `no_progress` (draw). `LEGACY_REASON_TEXT` maps them back to the old strings `No valid moves`, `All pieces captured`, `Move limit reached`.
 - `isCkState` also requires pieces to be on dark squares.
-- Legacy helpers for older apps: `toLegacyMove` and `findLegacyMove` (a captures list only chooses between legal moves, as a set, and is never applied; two routes it cannot tell apart give `ambiguous`).
+- Legacy helpers for older apps: `toLegacyMove` and `findLegacyMove` (a captures list only chooses between legal moves, as a set, and is never applied; routes that leave the same position are interchangeable, so the first is used).
 - Extras: `toView` / `fromView` (red canonical, black sees `63 - index`), `cellIndex`, `cellRowCol`, `isDarkSquare`, `crowningRow`, `otherPlayer`.
 
-## Server integration notes (for whoever does it)
+## Server integration (done in the beta-gamer API repo)
 
-The server code is `src/lib/games/checkers/socket-handlers.ts` plus `game-engine-multi/Engines/CheckersEngine.ts`.
+The server no longer has its own checkers engine. `src/lib/games/checkers/move.ts` is the one place that talks to this package; `socket-handlers.ts` calls it, and `game-engine-multi/Engines/CheckersEngine.ts` is deleted (a verbatim copy lives in `reference/` for the differential test).
 
-- Store only `{ board, turn, halfmoveClock }` (map `currentPlayer` to `turn`) in CheckersGameData and drop the `engine` field and every `loadState` call (startRoom builds the engine near line 72; `game:get_moves` and `game:move` rebuild it around lines 277 and 289).
-- `game:get_moves` keeps its reply `game:valid_moves { position, moves }`: send `legalMoves(state, position).map(toLegacyMove)`.
-- `game:move { roomId, move, playerId }` keeps its old shape. Use `findLegacyMove(state, data.move)` when the move has no `path`, or the move itself when it has one, then `applyMove`. Keep the old error text `'Invalid move'` for any rejection.
-- `game:move:made` currently echoes the client's raw `move`; send `toLegacyMove` of the move that was actually applied so old apps keep working.
-- Game over: replace `checkGameOver()` with `status(state)`; the reason forwarded to emitGameOver becomes `LEGACY_REASON_TEXT[reason]`, and the winner is the player whose colour matches `winner`.
-- Add `rulesVersion` to `game:started` and the reconnect payload as an optional field.
-- An app that hand-copied the old engine (the Expo app has lib/games/checkers/CheckersEngine.ts, marked as kept in sync by hand) can delete it and use the package.
+- Room data is plain JSON: `{ board, currentPlayer, halfmoveClock, playerColors, winner, isDraw, ... }`. The `engine` field is gone. Rooms created before this change have no `halfmoveClock` and start counting from 0.
+- `game:get_moves` still answers `game:valid_moves { position, moves }` with moves in the old `{ from, to, captures? }` shape.
+- `game:move { roomId, move, playerId }` still takes the old shape, and also the package's `{ from, path, captures }`. The move is matched against the legal moves and the legal move is applied, so forged capture lists are refused (`Invalid move`).
+- `game:move:made` and the move record now carry the move that was applied (old shape) instead of echoing the client's raw object.
+- Game over keeps the old wording through `LEGACY_REASON_TEXT` (`No valid moves`, `All pieces captured`, `Move limit reached`). The draw rule is the package's 80 plies, not the old 200 moves in history.
+- `rulesVersion` is sent in `game:started` and in the reconnect payload (optional field).
+- Tests: `test/checkers-move.test.ts` (17 tests: old-shape and new-shape moves, the forged-capture hole, game-over wording, draw clock, old rooms without a clock, corrupt boards, 400 random games against the original engine, and every shared vector through the server's move step).
+
+Not covered by an automated test here: a live two-client game over real sockets (the repo's integration tests need the full install).
 
 ## Observed, not changed
 
-- The handler records `{ move: data.move, playerId }` in the room's move history as sent by the client. After this change `data.move` is whatever the client sent (old or new shape); record the applied move instead.
 - No license file yet (same as the other packages); the package is not marked private.
+- The Expo app has a hand-copied engine (`lib/games/checkers/CheckersEngine.ts`, marked as kept in sync by hand) that still has the old behaviour (including the circle-jump king deletion). It only affects local prediction, since the server decides, but it should be replaced by this package.
 
 ## Next steps
 
 1. Run `pnpm install && pnpm build` where network exists, and `npm pack --dry-run` (expect only dist, vectors, README.md, package.json).
-2. Server adapter (notes above), then add the package's vectors to a server test.
-3. Client: any framework, per the README (tap to move, instant move, snap back to the server's state).
+2. Play a live game against a running server (two sockets) as a final check; the server side is covered by `test/checkers-move.test.ts` only.
+3. Client: any framework, per the README (tap to move, instant move, snap back to the server's state); an app with its own copy of the old engine can delete it.
 4. Owner: license, then publish.

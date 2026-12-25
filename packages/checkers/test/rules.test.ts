@@ -361,23 +361,36 @@ test('legacy helpers: old { from, to, captures } moves map to the one legal move
   assert.deepEqual(findLegacyMove(quiet, { from: 42, to: 35, captures: [] }), { ok: true, move: { from: 42, path: [35], captures: [] } });
 });
 
-test('legacy helpers: the captures list is order-insensitive and two indistinguishable routes are ambiguous', () => {
+test('legacy helpers: the captures list is order-insensitive, and routes that leave the same position use the first one', () => {
   const two = fromPicture(['.b......', '........', '.....b..', '........', '...b....', '..r.....', '........', '........'], 'red');
   const r = findLegacyMove(two, { from: 42, to: 14, captures: [21, 35] });
   assert.deepEqual(r, { ok: true, move: { from: 42, path: [28, 14], captures: [35, 21] } });
   const ring = fromPicture(['........', '..b.b...', '........', '..b.b...', '...R....', '........', '........', '........'], 'red');
-  assert.deepEqual(findLegacyMove(ring, { from: 35, to: 35, captures: [26, 10, 12, 28] }), { ok: false, reason: 'ambiguous' });
+  const both = legalMoves(ring).filter((m) => m.path[m.path.length - 1] === 35);
+  assert.equal(both.length, 2, 'a king can go round the ring either way');
+  const found = findLegacyMove(ring, { from: 35, to: 35, captures: [26, 10, 12, 28] });
+  assert.deepEqual(found, { ok: true, move: both[0] });
+  // The two routes leave the very same position, so which one is used makes no difference.
+  const a = applyMove(ring, both[0]!);
+  const b = applyMove(ring, both[1]!);
+  assert.ok(a.ok && b.ok);
+  if (a.ok && b.ok) assert.deepEqual(a.state, b.state);
 });
 
-test('legacy helpers: every legal move converts back to itself unless it shares an end square and capture set', () => {
+test('legacy helpers: every legal move converts back to a legal move with the same end square and captures', () => {
   const rand = mulberry32(5);
   let s = initialState();
   for (let i = 0; i < 200 && !status(s).over; i++) {
     const moves = legalMoves(s);
     for (const m of moves) {
       const found = findLegacyMove(s, toLegacyMove(m));
-      if (found.ok) assert.deepEqual(found.move, m);
-      else assert.equal(found.reason, 'ambiguous');
+      assert.ok(found.ok);
+      if (found.ok) {
+        // Either this very move, or another route to the same square taking the same pieces.
+        assert.equal(found.move.from, m.from);
+        assert.equal(found.move.path[found.move.path.length - 1], m.path[m.path.length - 1]);
+        assert.deepEqual([...found.move.captures].sort(), [...m.captures].sort());
+      }
     }
     s = must(applyMove(s, moves[Math.floor(rand() * moves.length)]!));
   }

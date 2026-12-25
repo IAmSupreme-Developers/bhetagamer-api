@@ -15,6 +15,7 @@ import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPa
 import type { GameType, MatchGroup } from '../../gaas/types';
 import { ChkobeEngine, ChkobeGameState, Suit } from './ChkobeEngine';
 import { CHKOBE_RULES } from './rules';
+import { playStep } from './play-step';
 import { RULES_VERSION } from '@beta-gamer/chkobe';
 import type { BotBiasMap } from '../shared/bot-bias';
 
@@ -456,39 +457,12 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
 
       const gd = room.gameData as ChkobeGameData;
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
-      const player = gd.gameState.players.find(p => p.id === data.playerId);
-      if (!player) { socket.emit('error', { message: 'Player not found' }); return; }
-
-      // Apply pending check penalty before the move if applicable
-      if (gd.pendingCheckPenalty === data.playerId) {
-        gd.engine.applyCheckPenalty(data.playerId);
-        gd.pendingCheckPenalty = null;
-        ns.to(data.roomId).emit('chkobe:check_penalty', { playerId: data.playerId });
-      }
-
-      const wasSecondToLast = player.hand.length === 2;
-
-      const err = gd.engine.playCard(data.playerId, data.cardId, data.declaredSuit);
-      if (err) { socket.emit('error', { message: err }); return; }
-
-      gd.gameState = gd.engine.getState();
-      gameStateManager.updateGameState(data.roomId, gd, { type: 'play', cardId: data.cardId, playerId: data.playerId });
-      // 🐛 room.currentTurn otherwise never moves off its initial 0 for
-      // this game (nothing else here calls switchTurn/setTurn) — and
-      // afk-timers.ts picks its target via room.players[room.currentTurn],
-      // so without this every AFK timer past the first turn would watch
-      // whoever's in seat 0 instead of whoever's turn it actually is.
-      gameStateManager.setTurn(data.roomId, gd.gameState.currentTurn);
-
-      // Check penalty: played second-to-last without declaring check
-      if (wasSecondToLast && CHKOBE_RULES.checkRequired) {
-        if (data.declareCheck) {
-          gd.engine.declareCheck(data.playerId);
-          ns.to(data.roomId).emit('chkobe:check_declared', { playerId: data.playerId });
-        } else {
-          gd.pendingCheckPenalty = data.playerId;
-        }
-      }
+      // The whole play, in the order that matters (see play-step.ts): refuse a bad play before charging anything,
+      // charge an owed Check! penalty, play the card, settle Check! for this play, and only then save the room.
+      const step = playStep(gameStateManager, data.roomId, gd, data);
+      if (!step.ok) { socket.emit('error', { message: step.error }); return; }
+      if (step.penaltyCharged) ns.to(data.roomId).emit('chkobe:check_penalty', { playerId: data.playerId });
+      if (step.checkDeclared) ns.to(data.roomId).emit('chkobe:check_declared', { playerId: data.playerId });
 
       const updated = gameStateManager.getRoom(data.roomId);
       ns.to(data.roomId).emit('chkobe:move', {

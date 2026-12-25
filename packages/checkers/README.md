@@ -163,7 +163,7 @@ A Swift, Kotlin or any other app can't import an npm package, but the logic is s
 - Event: `{ type: 'moved', player, from, to, path }`, then `{ type: 'captured', player, squares }` when something was taken, then `{ type: 'promoted', player, square }` when a man was crowned.
 - Status: `{ over: false }` or `{ over: true, winner: 'red' | 'black' | null, reason: 'no_moves' | 'no_pieces' | 'no_progress' }`.
 - Rejections: `'game_over'`, `'illegal_move'` (anything that is not exactly one legal move, including a capture list the client invented).
-- Older apps: `{ from, to, captures? }`. `toLegacyMove(move)` makes one and `findLegacyMove(state, legacy)` turns one into the legal move it means (`'ambiguous'` if two routes cannot be told apart). `LEGACY_REASON_TEXT` maps `no_moves`, `no_pieces` and `no_progress` to the old server strings (`No valid moves`, `All pieces captured`, `Move limit reached`).
+- Older apps: `{ from, to, captures? }`. `toLegacyMove(move)` makes one and `findLegacyMove(state, legacy)` turns one into the legal move it means (two routes that end on the same square and take the same pieces leave the same position, so the first is used). `LEGACY_REASON_TEXT` maps `no_moves`, `no_pieces` and `no_progress` to the old server strings (`No valid moves`, `All pieces captured`, `Move limit reached`).
 
 Helpers for drawing: `cellIndex(row, col)`, `cellRowCol(index)`, `isDarkSquare(index)`, `crowningRow(player)`, and `toView(index, perspective)` / `fromView(viewIndex, perspective)`: red sees the board as it is, black sees it turned half a circle (`63 - index`). Both are their own inverse. Rules never use them; they are only for drawing.
 
