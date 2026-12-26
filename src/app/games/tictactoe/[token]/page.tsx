@@ -20,7 +20,7 @@ const PROBLEM_TEXT = {
  * /games/tictactoe/<token>[?room=<roomId>]
  *
  * <token> is the per-player session token from POST /v1/sessions (or /v1/sessions/join). Its claims decide what the
- * page does: queue for a match, host or join a private room, wait for a hosted match, or (a spectator token) watch
+ * page does: queue for a match, wait for a hosted match, or (a spectator token) watch
  * the room named by ?room=. The token is only read here for routing; the socket handshake is what verifies it.
  */
 export default async function TictactoeSessionPage({

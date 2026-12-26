@@ -61,14 +61,8 @@ test('entry: matchmaking and bot sessions queue', () => {
   assert.deepEqual(entryFor(claims({ matchType: 'bot' })), { kind: 'queue' });
 });
 
-test('entry: private session, host is first on the roster, the joiner is not', () => {
-  const host = claims({ matchType: 'private', roomCode: 'ABC123', players: [{ id: 'p1' }] });
-  assert.deepEqual(entryFor(host), { kind: 'host', roomCode: 'ABC123' });
-  const joiner = claims({ matchType: 'private', roomCode: 'ABC123', playerId: 'p2', players: [{ id: 'p1' }, { id: 'p2' }] });
-  assert.deepEqual(entryFor(joiner), { kind: 'join', roomCode: 'ABC123' });
-});
-
-test('entry: private without a room code, and unknown match types, are unsupported', () => {
+test('entry: private sessions and unknown match types are unsupported', () => {
+  assert.equal(entryFor(claims({ matchType: 'private', roomCode: 'ABC123' })).kind, 'unsupported');
   assert.equal(entryFor(claims({ matchType: 'private', roomCode: undefined })).kind, 'unsupported');
   assert.equal(entryFor(claims({ matchType: 'whatever' })).kind, 'unsupported');
 });

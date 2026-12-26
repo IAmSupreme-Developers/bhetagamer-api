@@ -13,7 +13,6 @@ export interface GameActions {
   resign: () => void;
   leaveQueue: () => void;
   findMatch: () => void;
-  retryJoin: () => void;
   dismissNotice: () => void;
 }
 
@@ -76,7 +75,6 @@ function Connecting({ connected }: { connected: boolean }) {
 
 function Waiting({ state, actions }: { state: ClientState; actions: GameActions }) {
   const w = state.waiting;
-  const [copied, setCopied] = useState(false);
   if (!w) return null;
 
   const offline = !state.connected ? <div className="ttt-banner" data-tone="warn" role="status">Connection lost. Reconnecting…</div> : null;
@@ -100,56 +98,6 @@ function Waiting({ state, actions }: { state: ClientState; actions: GameActions 
         <h2>You left the queue</h2>
         <button type="button" className="ttt-btn" data-variant="primary" onClick={actions.findMatch}>Find a match</button>
       </section>
-    );
-  }
-  if (w.kind === 'host') {
-    const code = w.roomCode ?? state.roomCode ?? '';
-    const copy = async () => {
-      try {
-        await navigator.clipboard.writeText(code);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      } catch { /* clipboard blocked: the code is on screen anyway */ }
-    };
-    return (
-      <>
-        {offline}
-        <section className="ttt-card ttt-center">
-          <h2>Waiting for your friend</h2>
-          <p className="ttt-sub">Share this room code. The game starts when they join.</p>
-          <div className="ttt-code" aria-label={`Room code ${code.split('').join(' ')}`}>{code}</div>
-          <button type="button" className="ttt-btn" onClick={copy}>{copied ? 'Copied' : 'Copy code'}</button>
-          <Spinner />
-        </section>
-      </>
-    );
-  }
-  if (w.kind === 'join') {
-    const problem = w.joinProblem;
-    const text =
-      problem === 'full' ? 'That room already has two players.'
-      : problem === 'started' ? 'That game has already started.'
-      : problem === 'wrong_game' ? 'That room is for a different game.'
-      : null;
-    return (
-      <>
-        {offline}
-        <section className="ttt-card ttt-center">
-          {text ? (
-            <>
-              <h2>Can’t join this room</h2>
-              <p role="alert">{text}</p>
-            </>
-          ) : (
-            <>
-              <Spinner />
-              <h2>Joining room {w.roomCode}…</h2>
-              <p className="ttt-sub">{problem === 'not_found' ? 'Waiting for the host to open the room…' : 'One moment.'}</p>
-              {problem === 'not_found' ? <button type="button" className="ttt-btn" onClick={actions.retryJoin}>Try again now</button> : null}
-            </>
-          )}
-        </section>
-      </>
     );
   }
   // hosted

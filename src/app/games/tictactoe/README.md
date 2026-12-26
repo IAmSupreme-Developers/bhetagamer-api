@@ -15,8 +15,7 @@ The page reads the token's claims for routing only. The signature is checked by 
 | Token | The page does |
 | --- | --- |
 | `matchmaking`, `bot` | `matchmaking:join` (the server pairs a human or a bot) |
-| `private`, first on the roster | `hosted:create`, shows the room code |
-| `private`, anyone else | `private:join` with the code; retries while the host's room does not exist yet |
+| `private` | not supported: the page shows a message |
 | `hosted` | connects and waits for `game:started` (the tenant's backend forms the match over REST) |
 | spectator | `game:spectate` for `?room=` |
 

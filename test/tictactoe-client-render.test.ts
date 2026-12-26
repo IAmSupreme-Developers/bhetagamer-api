@@ -14,12 +14,12 @@ const X = 'X' as const;
 const O = 'O' as const;
 const players = [{ id: 'me', username: 'Ada' }, { id: 'them', username: 'Bob' }];
 const noop = () => {};
-const actions: GameActions = { play: noop, resign: noop, leaveQueue: noop, findMatch: noop, retryJoin: noop, dismissNotice: noop };
+const actions: GameActions = { play: noop, resign: noop, leaveQueue: noop, findMatch: noop, dismissNotice: noop };
 
 // The inline <style> block mentions attribute selectors (data-playable="true" ...); drop it so counts see only real markup.
 const html = (state: ClientState) => renderToStaticMarkup(createElement(GameView, { state, actions })).replace(/<style>[\s\S]*?<\/style>/, '');
 const run = (s: ClientState, ...a: Action[]) => a.reduce(reduce, s);
-const fresh = () => initialClientState({ playerId: 'me', role: 'player', roomCode: 'ABC123' });
+const fresh = () => initialClientState({ playerId: 'me', role: 'player' });
 const playing = (board: unknown[] = new Array(9).fill(null), currentTurn = 0) =>
   run(fresh(), { type: 'connected' }, { type: 'started', payload: { roomId: 'r1', players, board, currentTurn, mark: 'X', rulesVersion: RULES_VERSION } });
 
@@ -29,21 +29,12 @@ test('connecting', () => {
   assert.match(html(fresh()), /Connecting…/);
 });
 
-test('waiting rooms: queue, host (with the code), join, hosted, left', () => {
-  const w = (kind: 'queue' | 'host' | 'join' | 'hosted' | 'left') => html(run(fresh(), { type: 'connected' }, { type: 'resume_failed' }, { type: 'waiting', kind, roomCode: 'ABC123' }));
+test('waiting rooms: queue, hosted, left', () => {
+  const w = (kind: 'queue' | 'hosted' | 'left') => html(run(fresh(), { type: 'connected' }, { type: 'resume_failed' }, { type: 'waiting', kind }));
   assert.match(w('queue'), /Finding an opponent/);
   assert.match(w('queue'), /Leave queue/);
-  assert.match(w('host'), /ABC123/);
-  assert.match(w('host'), /Copy code/);
-  assert.match(w('join'), /Joining room ABC123/);
   assert.match(w('hosted'), /organiser/);
   assert.match(w('left'), /Find a match/);
-});
-
-test('joining problems read as plain sentences', () => {
-  const base = run(fresh(), { type: 'connected' }, { type: 'resume_failed' }, { type: 'waiting', kind: 'join', roomCode: 'ABC123' });
-  assert.match(html(run(base, { type: 'server_error', message: 'x', code: 'ROOM_FULL' })), /already has two players/);
-  assert.match(html(run(base, { type: 'server_error', message: 'x', code: 'ROOM_NOT_FOUND' })), /Waiting for the host/);
 });
 
 test('my turn: nine labelled cells, all playable, a Resign button', () => {

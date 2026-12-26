@@ -1,6 +1,6 @@
 /**
  * Owns the socket for one tic-tac-toe page: connects with the session token, performs the right entry for the
- * token (queue / host a room / join a room / wait for a hosted match / spectate), forwards moves, and feeds every
+ * token (queue / wait for a hosted match / spectate), forwards moves, and feeds every
  * server event into the pure reducer in ./machine.
  *
  * No React in here, and the socket is injected, so it runs under node:test with a fake socket
@@ -26,9 +26,6 @@ export interface SessionOptions {
   now?: () => number;
   /** How long a sent move may stay unanswered before it is rolled back. */
   moveTimeoutMs?: number;
-  /** Joining a private room before the host has created it: how often, and how many times, to try again. */
-  joinRetryMs?: number;
-  joinRetries?: number;
 }
 
 type Listener = () => void;
@@ -40,8 +37,6 @@ export class TictactoeSession {
   private socket: SocketLike | null = null;
   private listeners = new Set<Listener>();
   private moveTimer: ReturnType<typeof setTimeout> | null = null;
-  private joinTimer: ReturnType<typeof setTimeout> | null = null;
-  private joinAttempts = 0;
   private stopped = true;
   private hasRun = false;
 
@@ -52,11 +47,9 @@ export class TictactoeSession {
       createSocket: options.createSocket,
       now: options.now ?? (() => Date.now()),
       moveTimeoutMs: options.moveTimeoutMs ?? 5000,
-      joinRetryMs: options.joinRetryMs ?? 2000,
-      joinRetries: options.joinRetries ?? 8,
     };
     this.entry = entryFor(options.claims);
-    this.state = initialClientState({ playerId: options.claims.playerId, role: options.claims.role, roomCode: options.claims.roomCode });
+    this.state = initialClientState({ playerId: options.claims.playerId, role: options.claims.role });
     if (this.entry.kind === 'unsupported') {
       this.state = { ...this.state, phase: 'closed', fatal: { code: 'UNSUPPORTED', message: this.entry.reason } };
     } else if (this.entry.kind === 'spectate' && !this.opts.spectateRoomId) {
@@ -88,7 +81,7 @@ export class TictactoeSession {
     if (this.hasRun) {
       // Started again after a stop (React StrictMode mounts, unmounts and mounts): begin from a clean slate.
       const c = this.opts.claims;
-      this.state = initialClientState({ playerId: c.playerId, role: c.role, roomCode: c.roomCode });
+      this.state = initialClientState({ playerId: c.playerId, role: c.role });
       this.listeners.forEach((l) => l());
     }
     this.hasRun = true;
@@ -101,7 +94,6 @@ export class TictactoeSession {
   stop(): void {
     this.stopped = true;
     this.clearMoveTimer();
-    this.clearJoinTimer();
     const socket = this.socket;
     this.socket = null;
     socket?.disconnect();
@@ -145,11 +137,10 @@ export class TictactoeSession {
       this.enter(); // not in a match: do what this token is for
     });
 
-    on('game:started', (p) => { this.clearJoinTimer(); this.dispatch({ type: 'started', payload: p }); });
+    on('game:started', (p) => { this.dispatch({ type: 'started', payload: p }); });
     on('game:spectate:joined', (p) => this.dispatch({ type: 'spectating', payload: p }));
     on('spectators:count', (p: { count: number }) => this.dispatch({ type: 'spectator_count', count: p.count }));
 
-    on('private:created', (p: { roomId: string; roomCode: string }) => this.dispatch({ type: 'room_created', roomId: p.roomId, roomCode: p.roomCode }));
     on('matchmaking:left', () => this.dispatch({ type: 'waiting', kind: 'left' }));
 
     on('game:move:made', (p) => {
@@ -159,7 +150,6 @@ export class TictactoeSession {
 
     on('game:over', (p) => {
       this.clearMoveTimer();
-      this.clearJoinTimer();
       this.dispatch({ type: 'game_over', payload: p ?? {} });
     });
 
@@ -175,14 +165,12 @@ export class TictactoeSession {
       this.dispatch({ type: 'server_error', message: String(p?.message ?? 'Something went wrong.'), code: p?.code });
       if (hadPending && this.state.pending === null) this.clearMoveTimer();
       if (this.state.fatal) { this.halt(); return; }
-      if (this.state.waiting?.kind === 'join' && this.state.waiting.joinProblem === 'not_found') this.scheduleJoinRetry();
     });
   }
 
   /** A fatal problem: nothing more will work with this token, so stop the socket (and its retries). */
   private halt(): void {
     this.clearMoveTimer();
-    this.clearJoinTimer();
     const socket = this.socket;
     this.socket = null;
     this.stopped = true;
@@ -206,15 +194,6 @@ export class TictactoeSession {
         this.dispatch({ type: 'waiting', kind: 'queue' });
         socket.emit('matchmaking:join', identity);
         return;
-      case 'host':
-        this.dispatch({ type: 'waiting', kind: 'host', roomCode: this.entry.roomCode });
-        socket.emit('hosted:create', identity);
-        return;
-      case 'join':
-        this.dispatch({ type: 'waiting', kind: 'join', roomCode: this.entry.roomCode });
-        this.joinAttempts = 0;
-        this.emitJoin();
-        return;
       case 'hosted':
         // The tenant's backend forms the match; being connected is all that is needed.
         this.dispatch({ type: 'waiting', kind: 'hosted' });
@@ -222,24 +201,6 @@ export class TictactoeSession {
       case 'unsupported':
         return;
     }
-  }
-
-  private emitJoin(): void {
-    if (this.entry.kind !== 'join' || !this.socket) return;
-    const c = this.opts.claims;
-    this.socket.emit('private:join', { username: displayNameFor(c), playerId: c.playerId, roomCode: this.entry.roomCode, sessionId: c.sessionId });
-  }
-
-  /** The joiner may open the link a moment before the host's page has created the room. */
-  private scheduleJoinRetry(): void {
-    if (this.joinTimer || this.joinAttempts >= this.opts.joinRetries) return;
-    this.joinAttempts++;
-    this.joinTimer = setTimeout(() => {
-      this.joinTimer = null;
-      if (this.stopped || this.state.phase !== 'waiting' || this.state.waiting?.kind !== 'join') return;
-      this.dispatch({ type: 'waiting', kind: 'join', roomCode: this.entry.kind === 'join' ? this.entry.roomCode : undefined });
-      this.emitJoin();
-    }, this.opts.joinRetryMs);
   }
 
   // ── Actions from the UI ────────────────────────────────────────────────────────────────────────
@@ -279,13 +240,6 @@ export class TictactoeSession {
     this.enter();
   };
 
-  /** After a join gave up: try the room again. */
-  retryJoin = (): void => {
-    if (this.entry.kind !== 'join') return;
-    this.clearJoinTimer();
-    this.enter();
-  };
-
   dismissNotice = (): void => this.dispatch({ type: 'notice', message: null });
 
   /** Cells to offer as clickable right now (for tests and the UI). */
@@ -293,8 +247,5 @@ export class TictactoeSession {
 
   private clearMoveTimer(): void {
     if (this.moveTimer) { clearTimeout(this.moveTimer); this.moveTimer = null; }
-  }
-  private clearJoinTimer(): void {
-    if (this.joinTimer) { clearTimeout(this.joinTimer); this.joinTimer = null; }
   }
 }

@@ -78,7 +78,6 @@ body { margin: 0; }
 .ttt-banner[data-tone="ok"] { background: var(--ok-bg); color: var(--ok-ink); }
 .ttt-banner button { appearance: none; background: transparent; border: 0; color: inherit; font: inherit; font-weight: 700; cursor: pointer; padding: 4px 8px; min-height: 32px; }
 
-.ttt-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 2rem; font-weight: 700; letter-spacing: 0.25em; padding: 8px 6px 8px 14px; background: var(--cell); border: 1px dashed var(--line); border-radius: 12px; }
 .ttt-spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--ink); animation: ttt-spin 0.9s linear infinite; }
 @keyframes ttt-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ttt-spinner { animation-duration: 3s; } .ttt-ghost { transition: none; } }

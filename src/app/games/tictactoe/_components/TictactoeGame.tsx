@@ -15,7 +15,6 @@ export function TictactoeGame({ token, claims, spectateRoomId }: { token: string
         resign: session.resign,
         leaveQueue: session.leaveQueue,
         findMatch: session.findMatch,
-        retryJoin: session.retryJoin,
         dismissNotice: session.dismissNotice,
       }}
     />

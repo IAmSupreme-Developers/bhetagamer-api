@@ -17,8 +17,7 @@ export interface SeatPlayer {
 }
 
 export type Phase = 'connecting' | 'waiting' | 'playing' | 'over' | 'closed';
-export type WaitingKind = 'queue' | 'host' | 'join' | 'hosted' | 'left';
-export type JoinProblem = 'not_found' | 'full' | 'started' | 'wrong_game';
+export type WaitingKind = 'queue' | 'hosted' | 'left';
 
 export interface Outcome {
   /** The winner's player id, or null for a draw. */
@@ -35,9 +34,7 @@ export interface ClientState {
   connected: boolean;
   /** game:reconnect was sent and not answered yet. */
   resuming: boolean;
-  waiting: { kind: WaitingKind; roomCode?: string; joinProblem?: JoinProblem } | null;
-  /** Room code from the token (private sessions), kept so a resumed waiting room can show it again. */
-  roomCode: string | null;
+  waiting: { kind: WaitingKind } | null;
   roomId: string | null;
   mark: Mark | null;
   /** Seat order: players[0] plays X, players[1] plays O. */
@@ -60,7 +57,7 @@ export interface ClientState {
 
 export const EMPTY_BOARD: readonly Cell[] = Object.freeze(new Array<Cell>(9).fill(null));
 
-export function initialClientState(init: { playerId: string; role: 'player' | 'spectator'; roomCode?: string | null }): ClientState {
+export function initialClientState(init: { playerId: string; role: 'player' | 'spectator' }): ClientState {
   return {
     role: init.role,
     playerId: init.playerId,
@@ -68,7 +65,6 @@ export function initialClientState(init: { playerId: string; role: 'player' | 's
     connected: false,
     resuming: false,
     waiting: null,
-    roomCode: init.roomCode ?? null,
     roomId: null,
     mark: null,
     players: [],
@@ -135,8 +131,7 @@ export type Action =
   | { type: 'connected' }
   | { type: 'disconnected' }
   | { type: 'connect_error'; code?: string; message: string }
-  | { type: 'waiting'; kind: WaitingKind; roomCode?: string }
-  | { type: 'room_created'; roomId: string; roomCode: string }
+  | { type: 'waiting'; kind: WaitingKind }
   | { type: 'started'; payload: StartedPayload }
   | { type: 'resumed'; payload: ResumedPayload }
   | { type: 'resume_failed' }
@@ -282,13 +277,6 @@ function applySnapshot(state: ClientState, board: Cell[], currentTurn: number): 
   };
 }
 
-const JOIN_PROBLEMS: Record<string, JoinProblem> = {
-  ROOM_NOT_FOUND: 'not_found',
-  ROOM_FULL: 'full',
-  ROOM_STARTED: 'started',
-  WRONG_GAME: 'wrong_game',
-};
-
 const FATAL_CODES = new Set(['PLAYER_NOT_IN_SESSION']);
 
 // ── Reducer ──────────────────────────────────────────────────────────────────────────────────────
@@ -316,10 +304,7 @@ export function reduce(state: ClientState, action: Action): ClientState {
     }
 
     case 'waiting':
-      return { ...state, phase: 'waiting', resuming: false, waiting: { kind: action.kind, roomCode: action.roomCode ?? state.roomCode ?? undefined }, notice: null };
-
-    case 'room_created':
-      return { ...state, roomId: action.roomId, roomCode: action.roomCode, phase: 'waiting', waiting: { kind: 'host', roomCode: action.roomCode } };
+      return { ...state, phase: 'waiting', resuming: false, waiting: { kind: action.kind }, notice: null };
 
     case 'started': {
       const p = action.payload;
@@ -352,8 +337,8 @@ export function reduce(state: ClientState, action: Action): ClientState {
       const board = parseBoard(p.board);
       const base: ClientState = { ...state, resuming: false, roomId: p.roomId, players: p.players ?? state.players, offlinePlayers: [] };
       if (!board) {
-        // A room that has not started yet (a host who reloaded the page): back to waiting for the opponent.
-        return { ...base, phase: 'waiting', waiting: { kind: 'host', roomCode: state.roomCode ?? undefined } };
+        // A room that has not started yet: keep waiting.
+        return { ...base, phase: 'waiting', waiting: state.waiting ?? { kind: 'queue' } };
       }
       const rules = compareRules(p.rulesVersion);
       return {
@@ -445,9 +430,6 @@ export function reduce(state: ClientState, action: Action): ClientState {
     case 'server_error': {
       // The answer to our "are you in a match?" probe is an error on a fresh visit: not a problem to show.
       if (state.resuming) return state;
-      if (state.waiting?.kind === 'join' && action.code && JOIN_PROBLEMS[action.code]) {
-        return { ...state, waiting: { ...state.waiting, joinProblem: JOIN_PROBLEMS[action.code] } };
-      }
       if (action.code && FATAL_CODES.has(action.code)) {
         return { ...state, phase: 'closed', fatal: { code: action.code, message: 'This link does not belong to your player.' } };
       }

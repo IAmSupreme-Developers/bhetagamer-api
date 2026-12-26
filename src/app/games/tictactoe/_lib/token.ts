@@ -92,15 +92,13 @@ export function decodeToken(raw: string): DecodeResult {
 export type Entry =
   | { kind: 'spectate' }
   | { kind: 'queue' }
-  | { kind: 'host'; roomCode: string }
-  | { kind: 'join'; roomCode: string }
   | { kind: 'hosted' }
   | { kind: 'unsupported'; reason: string };
 
 /**
  * - spectator token            -> watch a room (needs its room id, supplied separately)
  * - matchmaking / bot          -> join the matchmaking queue (a bot is paired by the server)
- * - private                    -> the host (first on the roster) creates the room; the joiner joins by code
+ * - private                    -> not supported (a tenant forms matches with `hosted`, or players use matchmaking)
  * - hosted                     -> the tenant's backend forms the match through the REST hosted endpoints;
  *                                 the client only has to be connected and wait for game:started
  */
@@ -110,11 +108,8 @@ export function entryFor(claims: TokenClaims): Entry {
     case 'matchmaking':
     case 'bot':
       return { kind: 'queue' };
-    case 'private': {
-      if (!claims.roomCode) return { kind: 'unsupported', reason: 'This private-room link has no room code.' };
-      const isHost = claims.players[0]?.id === claims.playerId;
-      return isHost ? { kind: 'host', roomCode: claims.roomCode } : { kind: 'join', roomCode: claims.roomCode };
-    }
+    case 'private':
+      return { kind: 'unsupported', reason: 'Private rooms are not supported. Open the game from a matchmaking or hosted session.' };
     case 'hosted':
       return { kind: 'hosted' };
     default:

@@ -127,48 +127,12 @@ test('a server error on a move rolls it back at once and cancels the timeout', a
   t.session.stop();
 });
 
-test('private host: creates the room after the failed probe and shows the code', () => {
+test('a private token is a dead end with a clear message and opens no socket', () => {
   const t = setup(claims({ matchType: 'private', roomCode: 'ABC123' }));
-  freshVisit(t);
-  assert.deepEqual(t.socket.sent('hosted:create'), [{ username: 'Ada', playerId: 'me', sessionId: 'sess1' }]);
-  assert.deepEqual(t.session.getState().waiting, { kind: 'host', roomCode: 'ABC123' });
-  t.socket.server('private:created', { roomId: 'r9', roomCode: 'ABC123', playerId: 'me' });
-  assert.equal(t.session.getState().roomId, 'r9');
-  t.session.stop();
-});
-
-test('private joiner: retries while the host has not opened the room, then stops when the game starts', async () => {
-  const t = setup(claims({ matchType: 'private', roomCode: 'ABC123', playerId: 'p2', players: [{ id: 'p1' }, { id: 'p2', displayName: 'Bob' }] }), { joinRetryMs: 15, joinRetries: 3 });
+  assert.equal(t.session.getState().fatal?.code, 'UNSUPPORTED');
+  assert.match(t.session.getState().fatal?.message ?? '', /Private rooms are not supported/);
   t.session.start();
-  t.socket.open();
-  t.socket.server('game:reconnect:failed', { reason: 'match_over' });
-  assert.deepEqual(t.socket.sent('private:join'), [{ username: 'Bob', playerId: 'p2', roomCode: 'ABC123', sessionId: 'sess1' }]);
-
-  t.socket.server('error', { message: 'Room not found', code: 'ROOM_NOT_FOUND' });
-  assert.equal(t.session.getState().waiting?.joinProblem, 'not_found');
-  await sleep(40);
-  assert.equal(t.socket.sent('private:join').length, 2, 'tried again');
-
-  t.socket.server('game:started', { ...startedPayload, mark: 'O', playerId: 'p2' });
-  await sleep(40);
-  assert.equal(t.socket.sent('private:join').length, 2, 'no more tries once the game started');
-  t.session.stop();
-});
-
-test('private joiner: gives up after the retry budget, and a full room is not retried', async () => {
-  const t = setup(claims({ matchType: 'private', roomCode: 'ABC123', playerId: 'p2', players: [{ id: 'p1' }, { id: 'p2' }] }), { joinRetryMs: 10, joinRetries: 2 });
-  t.session.start();
-  t.socket.open();
-  t.socket.server('game:reconnect:failed', {});
-  for (let i = 0; i < 5; i++) { t.socket.server('error', { message: 'Room not found', code: 'ROOM_NOT_FOUND' }); await sleep(25); }
-  assert.equal(t.socket.sent('private:join').length, 3, 'first try plus two retries');
-  t.session.retryJoin();
-  assert.equal(t.socket.sent('private:join').length, 4, 'the Try again button asks once more');
-  t.socket.server('error', { message: 'Room is full', code: 'ROOM_FULL' });
-  await sleep(30);
-  assert.equal(t.socket.sent('private:join').length, 4);
-  assert.equal(t.session.getState().waiting?.joinProblem, 'full');
-  t.session.stop();
+  assert.equal(t.sockets.length, 0);
 });
 
 test('hosted: connects and waits; nothing is emitted but the seat probe', () => {

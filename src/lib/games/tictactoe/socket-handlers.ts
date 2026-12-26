@@ -23,10 +23,6 @@ const DEFAULT_ELO = 1200;
 const DEFAULT_AFK_TIMEOUT_SEC = 60;
 const DEFAULT_AFK_WARN_SEC = 20;
 
-function generateRoomCode(): string {
-  return Math.random().toString(36).substring(2, 8).toUpperCase();
-}
-
 /**
  * TicTacToe room state — stored in gameData.
  *
@@ -305,79 +301,6 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
     });
 
     // ── Hosted flow ────────────────────────────────────────────────────────
-    socket.on('hosted:create', async (data: {
-      username: string; playerId?: string; elo?: number;
-      afkTimeoutEnabled?: boolean; sessionId?: string;
-    }) => {
-      if (data.playerId && !requireOwnPlayerId(socket, data.playerId)) return;
-      const playerId = data.playerId || uuidv4();
-      const player: Player = { id: playerId, socketId: socket.id, username: data.username, elo: data.elo ?? DEFAULT_ELO };
-      const afkTimeoutEnabled = data.afkTimeoutEnabled !== false;
-
-      // Read roomCode from session to keep consistent with session token
-      let roomCode = generateRoomCode();
-      if (data.sessionId) {
-        try {
-          const { getSessionById } = await import('../../gaas/service');
-          const session = await getSessionById(data.sessionId, GAME);
-          if (session?.roomCode) roomCode = session.roomCode;
-        } catch {}
-      }
-
-      const room = gameStateManager.createPrivateRoom(GAME, player, roomCode);
-      socket.join(room.id);
-      socket.emit('private:created', { roomId: room.id, roomCode, playerId: player.id });
-
-      if (data.sessionId) {
-        gameStateManager.updateGameState(room.id, { sessionId: data.sessionId });
-      }
-    });
-
-    socket.on('private:join', async (data: {
-      username: string; playerId?: string; elo?: number; roomCode: string;
-      afkTimeoutEnabled?: boolean; sessionId?: string;
-    }) => {
-      const room = gameStateManager.getRoomByCode(data.roomCode);
-      console.log(`[ttt:private:join] roomCode=${data.roomCode} found=${!!room} state=${room?.state} players=${room?.players.length}`);
-      if (!room) { socket.emit('error', { message: 'Room not found', code: 'ROOM_NOT_FOUND' }); return; }
-      if (room.gameType !== GAME) { socket.emit('error', { message: 'Wrong game', code: 'WRONG_GAME' }); return; }
-      if (room.state !== 'waiting') { socket.emit('error', { message: 'Room already started', code: 'ROOM_STARTED' }); return; }
-      if (room.players.length >= 2) { socket.emit('error', { message: 'Room is full', code: 'ROOM_FULL' }); return; }
-
-      if (data.playerId && !requireOwnPlayerId(socket, data.playerId)) return;
-      const playerId = data.playerId || uuidv4();
-      const player2: Player = { id: playerId, socketId: socket.id, username: data.username, elo: data.elo ?? DEFAULT_ELO };
-      gameStateManager.addPlayerToRoom(room.id, player2);
-      socket.join(room.id);
-
-      ns.to(room.id).emit('private:player_joined', { playerId, username: data.username, playerCount: room.players.length });
-
-      // Start game when room is full
-      if (room.players.length === 2) {
-        console.log(`[ttt:private:join] starting game host=${room.players[0].id} p2=${player2.id}`);
-        const hostPlayer = room.players[0];
-        const hostSocket = hostPlayer.socketId ? (ns.sockets.get(hostPlayer.socketId) ?? null) : null;
-
-        const start = initialState();
-        const gameData: TicTacToeGameData = {
-          board: start.board, currentPlayer: start.turn,
-          playerMarks: { [hostPlayer.id]: 'X', [player2.id]: 'O' },
-          winner: null, winningLine: null, isDraw: false,
-          afkTimeoutEnabled: data.afkTimeoutEnabled !== false, afkTimeoutSeconds: DEFAULT_AFK_TIMEOUT_SEC, afkWarnSeconds: DEFAULT_AFK_WARN_SEC,
-          // setGameData REPLACES the room's data, so the sessionId hosted:create saved on it must be carried over here, or the
-          // match is not tied to its session and no game.ended webhook is ever sent for it.
-          sessionId: room.gameData?.sessionId ?? data.sessionId,
-        };
-        gameStateManager.setGameData(room.id, gameData);
-
-        const base = { roomId: room.id, players: publicPlayers(room.players), board: gameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled: data.afkTimeoutEnabled !== false, afkTimeoutSeconds: DEFAULT_AFK_TIMEOUT_SEC, afkWarnSeconds: DEFAULT_AFK_WARN_SEC, rulesVersion: RULES_VERSION };
-        hostSocket?.emit('game:started', { ...base, playerId: hostPlayer.id, mark: 'X' });
-        socket.emit('game:started', { ...base, playerId: player2.id, mark: 'O' });
-
-        startAfkTimer(room.id, ns, 'tictactoe:afk_warning', onAfkForfeit, { timeoutMs: DEFAULT_AFK_TIMEOUT_SEC * 1000, warnMs: (DEFAULT_AFK_TIMEOUT_SEC - DEFAULT_AFK_WARN_SEC) * 1000 });
-      }
-    });
-
     /**
      * 🏢 hosted:submit_group / hosted:start_match — mirrored directly
      * from checkers' own inline copy. tictactoe's "hosted" flow above

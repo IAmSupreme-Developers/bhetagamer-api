@@ -85,17 +85,6 @@ async function seat(id: string) {
   return { client, sessionId: session.id as string };
 }
 
-/** The room-code way in (hosted:create, then private:join). Returns the players by the mark they were given. */
-async function startPrivate(tag: string) {
-  const host = await seat(`${tag}-host`);
-  const guest = await seat(`${tag}-guest`);
-  host.client.emit('hosted:create', { username: 'Host', playerId: host.client.playerId, sessionId: host.sessionId });
-  const created = await host.client.next('private:created');
-  guest.client.emit('private:join', { username: 'Guest', playerId: guest.client.playerId, roomCode: created.roomCode, sessionId: guest.sessionId });
-  const started = await host.client.next('game:started');
-  return { X: host.client, O: guest.client, roomId: started.roomId as string };
-}
-
 /** The queue way in (matchmaking:join; the matchmaker pairs them after its short countdown). */
 async function startQueued(tag: string) {
   const a = await seat(`${tag}-a`);
@@ -135,8 +124,8 @@ test('a won match (queue): game.ended carries every move, oldest first, with who
   assert.deepEqual(state, data.snapshot);
 });
 
-test('a room-code match that ends by resignation still sends the moves played so far', async () => {
-  const { X: host, O: guest, roomId } = await startPrivate('resign');
+test('a queued match that ends by resignation still sends the moves played so far', async () => {
+  const { X: host, O: guest, roomId } = await startQueued('resign');
   host.emit('game:move', { roomId, position: 4, playerId: host.playerId });
   await new Promise((r) => setTimeout(r, 80));
   guest.emit('game:resign', { roomId, playerId: guest.playerId });
@@ -147,7 +136,7 @@ test('a room-code match that ends by resignation still sends the moves played so
 });
 
 test('a match with no moves sends an empty list, not a missing field', async () => {
-  const { X: host, roomId } = await startPrivate('none');
+  const { X: host, roomId } = await startQueued('none');
   host.emit('game:resign', { roomId, playerId: host.playerId });
   const data = await endedHook(roomId);
   assert.deepEqual(data.moves, []);

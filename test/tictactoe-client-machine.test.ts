@@ -232,11 +232,11 @@ test('resume: seat restored mid-game, with the AFK countdown', () => {
   assert.deepEqual(s.afk, { playerId: ME, deadline: 5_000 });
 });
 
-test('resume: a host who reloads before anyone joined goes back to the waiting room', () => {
-  const s = run(initialClientState({ playerId: ME, role: 'player', roomCode: 'ABC123' }), { type: 'connected' },
+test('resume into a room that has not started keeps the waiting room', () => {
+  const s = run(initialClientState({ playerId: ME, role: 'player' }), { type: 'connected' }, { type: 'waiting', kind: 'queue' },
     { type: 'resumed', payload: { roomId: 'r1', players: [players[0]], board: undefined } });
   assert.equal(s.phase, 'waiting');
-  assert.deepEqual(s.waiting, { kind: 'host', roomCode: 'ABC123' });
+  assert.deepEqual(s.waiting, { kind: 'queue' });
 });
 
 test('resume failing in the middle of a match means the match is gone', () => {
@@ -255,21 +255,6 @@ test('refused handshakes: expired and invalid tokens are fatal, network errors a
   const net = reduce(base, { type: 'connect_error', message: 'xhr poll error' });
   assert.equal(net.fatal, null);
   assert.equal(net.phase, 'connecting');
-});
-
-test('joining a private room: problems are shown against the waiting room', () => {
-  let s = run(initialClientState({ playerId: ME, role: 'player', roomCode: 'ABC123' }), { type: 'connected' }, { type: 'resume_failed' }, { type: 'waiting', kind: 'join', roomCode: 'ABC123' });
-  s = reduce(s, { type: 'server_error', message: 'Room not found', code: 'ROOM_NOT_FOUND' });
-  assert.equal(s.waiting?.joinProblem, 'not_found');
-  assert.equal(s.notice, null);
-  s = reduce(s, { type: 'server_error', message: 'Room is full', code: 'ROOM_FULL' });
-  assert.equal(s.waiting?.joinProblem, 'full');
-});
-
-test('the host sees the room code once the room exists', () => {
-  const s = run(initialClientState({ playerId: ME, role: 'player' }), { type: 'waiting', kind: 'host', roomCode: 'ABC123' }, { type: 'room_created', roomId: 'r1', roomCode: 'ABC123' });
-  assert.deepEqual(s.waiting, { kind: 'host', roomCode: 'ABC123' });
-  assert.equal(s.roomId, 'r1');
 });
 
 test('a new game:started replaces everything from the last match', () => {
