@@ -4,6 +4,38 @@ import { dispatchWebhook } from '../../gaas/events';
 import { persistGameRecord } from '../../game-engine-multi/utils/persistGameRecord';
 import type { GameType, BotGameType, GameResult, GameResultGroup } from '../../gaas/types';
 
+/** The parts of a room a game's webhook record is built from. */
+export interface RecordRoom {
+  moveHistory: unknown[];
+  gameData: Record<string, unknown>;
+}
+
+/**
+ * What a game adds to its `game.ended` webhook so the tenant can keep the match (the server keeps nothing): the moves,
+ * the final state, anything the game decides. This file does not know what a record looks like. Each game defines its
+ * own (tictactoe: TttMatchRecord in its package) and registers a builder for it from its own socket handler; the
+ * builder's result is spread into the webhook as it is. A game that registers nothing adds nothing.
+ */
+export type WebhookRecordBuilder = (room: RecordRoom) => Record<string, unknown>;
+const recordBuilders = new Map<string, WebhookRecordBuilder>();
+
+export function registerWebhookRecord(game: string, build: WebhookRecordBuilder): void {
+  recordBuilders.set(game, build);
+}
+
+/** The fields to add to a game's `game.ended` webhook, or undefined when it adds none (or the builder failed). */
+export function recordForWebhook(game: string, room: RecordRoom | undefined): Record<string, unknown> | undefined {
+  const build = recordBuilders.get(game);
+  if (!build || !room) return undefined;
+  try {
+    return build(room);
+  } catch (err) {
+    // A broken record must never stop the match from being reported to the tenant.
+    console.error(`[${game}] building the webhook record failed:`, err);
+    return undefined;
+  }
+}
+
 export function markSessionEnded(
   roomId: string,
   game: string,
@@ -23,6 +55,8 @@ export function markSessionEnded(
   const playerSessionIds = room?.gameData?.playerSessionIds as Record<string, string> | undefined;
   const sessionIds = playerSessionIds ? Object.values(playerSessionIds) : [sessionId];
 
+  const record = recordForWebhook(game, room);
+
   const duration = room ? Math.floor((Date.now() - room.createdAt) / 1000) : 0;
 
   const groups: GameResultGroup[] = (room?.players ?? []).map(p => ({
@@ -41,7 +75,7 @@ export function markSessionEnded(
   };
 
   endSession(sessionId, game as GameType, result)
-    .then(() => dispatchWebhook({ sessionId: sessionId!, game: game as GameType, event: 'game.ended', extra: { matchId: roomId, sessionIds, result } }))
+    .then(() => dispatchWebhook({ sessionId: sessionId!, game: game as GameType, event: 'game.ended', extra: { matchId: roomId, sessionIds, result, ...(record ?? {}) } }))
     .then(() => getSessionById(sessionId, game as GameType))
     .then((session) => {
       if (!session || !room) return;

@@ -7,11 +7,12 @@ import { buildMatchPayload, groupsFromPlayers } from '../shared/multi/group-util
 import { createGameRoom } from '../shared/multi/room-factory';
 import { getMatchConfig } from '../shared/game-configs';
 import type { MatchGroup } from '@/lib/gaas/types';
-import { initialState, RULES_VERSION } from '@beta-gamer/tictactoe';
+import { initialState, buildMatchRecord, RULES_VERSION } from '@beta-gamer/tictactoe';
 import type { Cell, Mark } from '@beta-gamer/tictactoe';
 import { playMove } from './move';
 import { startAfkTimer, clearAfkTimer, AfkConfig } from '../shared/multi/afk-timers';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
+import { registerWebhookRecord } from '../shared/session';
 import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
 import { publicPlayers } from '../shared/multi/seat-guards';
 import socketEventbus from '@/lib/socket/eventbus';
@@ -48,6 +49,17 @@ interface TicTacToeGameData extends BaseGameData {
 export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
   const ns = io.of('/tictactoe');
   attachSessionAuth(ns); // reject handshake before any game:* event can fire
+
+  // What the tenant is sent when a match ends: the cells played and the final state, built by the rules package from the
+  // moves so the two always agree. If the stored moves are somehow not a legal game, fall back to what the room holds.
+  registerWebhookRecord(GAME, (room) => {
+    const moves = room.moveHistory.map((m) => (m as { position: number }).position);
+    const built = buildMatchRecord(moves);
+    if (built.ok) return { ...built.record };
+    console.error(`[${GAME}] stored moves are not a legal game (${built.reason} at move ${built.at}); sending the room's own board`);
+    const gd = room.gameData as unknown as TicTacToeGameData;
+    return { moves, snapshot: { board: gd.board, turn: gd.currentPlayer }, rulesVersion: RULES_VERSION };
+  });
 
   const afkCfg = (gd: TicTacToeGameData): AfkConfig => ({
     timeoutMs: gd.afkTimeoutSeconds * 1000,
@@ -352,6 +364,9 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
           playerMarks: { [hostPlayer.id]: 'X', [player2.id]: 'O' },
           winner: null, winningLine: null, isDraw: false,
           afkTimeoutEnabled: data.afkTimeoutEnabled !== false, afkTimeoutSeconds: DEFAULT_AFK_TIMEOUT_SEC, afkWarnSeconds: DEFAULT_AFK_WARN_SEC,
+          // setGameData REPLACES the room's data, so the sessionId hosted:create saved on it must be carried over here, or the
+          // match is not tied to its session and no game.ended webhook is ever sent for it.
+          sessionId: room.gameData?.sessionId ?? data.sessionId,
         };
         gameStateManager.setGameData(room.id, gameData);
 

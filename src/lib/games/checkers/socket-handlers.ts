@@ -12,6 +12,7 @@ import type { Cell, Player as CheckersPlayer } from '@beta-gamer/checkers';
 import { playMove, validMovesFor } from './move';
 import { startAfkTimer, clearAfkTimer } from '../shared/multi/afk-timers';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
+import { registerWebhookRecord } from '../shared/session';
 import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
 import { publicPlayers } from '../shared/multi/seat-guards';
 import socketEventbus from '@/lib/socket/eventbus';
@@ -38,6 +39,9 @@ interface CheckersGameData extends BaseGameData {
 export const initializeCheckersHandlers = (io: SocketIOServer) => {
   const ns = io.of('/checkers');
   attachSessionAuth(ns); // reject handshake before any game:* event can fire
+
+  // What the tenant is sent when a match ends: every move as recorded, oldest first.
+  registerWebhookRecord(GAME, (room) => ({ moves: room.moveHistory.map((m) => ({ ...(m as object) })) }));
 
   const emitGameOver = (roomId: string, winner: string | undefined, reason: string) => {
     clearAfkTimer(roomId);

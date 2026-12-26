@@ -43,6 +43,24 @@ game.state();            // plain JSON copy, safe to store or send
 - Status: `{ over: false }` or `{ over: true, winner: 'X' | 'O' | null, reason: 'line' | 'draw', winningLine: number[] | null }`.
 - `WINNING_LINES` lists the eight lines. Highlight the `winningLine` from `status()`.
 
+## Match record
+
+`buildMatchRecord(moves)` replays a list of cells from a fresh game and returns the record of the match, the same thing the server sends a tenant in the `game.ended` webhook:
+
+```ts
+import { buildMatchRecord } from '@beta-gamer/tictactoe';
+import type { TttMatchRecord } from '@beta-gamer/tictactoe';
+
+const out = buildMatchRecord([0, 3, 1, 4, 2]);
+if (out.ok) {
+  out.record;   // { moves: [0,3,1,4,2], snapshot: { board: [...], turn: 'O' }, rulesVersion: '0.1.0' }
+} else {
+  out.reason;   // 'occupied' | 'bad_cell' | 'game_over', and out.at is the index of the first bad move
+}
+```
+
+`moves` are cell indexes in play order (X first). `snapshot` is the final state, so it always agrees with the moves.
+
 ## Rules
 
 - Two players, X and O, take turns marking an empty cell of a 3x3 board. X moves first.

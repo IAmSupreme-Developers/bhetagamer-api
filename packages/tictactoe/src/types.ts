@@ -37,3 +37,21 @@ export type RejectReason = 'game_over' | 'bad_cell' | 'occupied';
 export type MoveResult =
   | { ok: true; state: TttState; events: TttEvent[] }
   | { ok: false; reason: RejectReason };
+
+/**
+ * What a finished match is recorded as (the server sends it to the tenant in the `game.ended` webhook, which keeps it).
+ * `moves` are the cells marked, oldest first. `snapshot` is the final state. Replaying `moves` from `initialState()`
+ * with `applyMove` gives `snapshot` back; `buildMatchRecord` guarantees it.
+ */
+export interface TttMatchRecord {
+  /** Cell indexes 0 to 8 in the order they were marked. X made the first move, so odd positions are O. */
+  moves: number[];
+  /** The state after the last move: the final board, and whose turn it would be next. */
+  snapshot: TttState;
+  /** RULES_VERSION of the rules that produced the record. */
+  rulesVersion: string;
+}
+
+export type MatchRecordResult =
+  | { ok: true; record: TttMatchRecord }
+  | { ok: false; reason: RejectReason; /** Index in `moves` of the first move that is not legal. */ at: number };

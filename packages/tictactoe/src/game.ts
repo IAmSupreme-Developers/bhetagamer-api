@@ -1,5 +1,6 @@
 import { BOARD_SIZE, FIRST_MARK, WINNING_LINES } from './rules';
-import type { Cell, Mark, MoveResult, TttMove, TttState, TttStatus } from './types';
+import { RULES_VERSION } from './version';
+import type { Cell, Mark, MatchRecordResult, MoveResult, TttMove, TttState, TttStatus } from './types';
 
 /** A fresh game: empty board, X to move. */
 export function initialState(): TttState {
@@ -64,4 +65,18 @@ export function applyMove(state: TttState, move: TttMove): MoveResult {
     state: { board, turn: otherMark(state.turn) },
     events: [{ type: 'placed', mark: state.turn, cell }],
   };
+}
+
+/**
+ * The record of a finished (or abandoned) match, built by replaying `moves` from a fresh game, so the snapshot always
+ * agrees with the moves. A move that is not legal at its turn gives `{ ok: false, at }` instead of a record.
+ */
+export function buildMatchRecord(moves: readonly number[]): MatchRecordResult {
+  let state = initialState();
+  for (let i = 0; i < moves.length; i++) {
+    const result = applyMove(state, { cell: moves[i] });
+    if (!result.ok) return { ok: false, reason: result.reason, at: i };
+    state = result.state;
+  }
+  return { ok: true, record: { moves: moves.slice(), snapshot: state, rulesVersion: RULES_VERSION } };
 }
