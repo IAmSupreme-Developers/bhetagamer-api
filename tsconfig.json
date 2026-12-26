@@ -39,6 +39,9 @@
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules", "tailwind.config.ts"
+    "node_modules", "tailwind.config.ts",
+    "packages/*/reference",
+    "packages/*/scripts",
+    "packages/*/tsup.config.ts"
   ]
 }

@@ -75,13 +75,19 @@ There is also a chess.js-style class that holds one table: `new Chkobe(table)` w
 
 - 2 to 4 players, one or two per team; 7 cards each; the starter card is never a joker or a special card.
 - A card matches the top card by suit or by rank. A joker on the pile counts as its colour (red = hearts or diamonds, black = spades or clubs).
-- **7**: the next player picks up 2. **Joker**: wild (playable on anything), the next player picks up 4. **A**: skips the next player. **J**: wild (unless a pickup is waiting) and names a suit that the next card must match.
-- With a pickup waiting no normal card can be played; you draw it (and your turn ends). A joker is the one card that is still accepted (see "Observed, not changed" in STATUS.md).
+- **Jokers are red or black and are not wild.** A red joker can be played on a red card (hearts, diamonds) and a black joker on a black card (spades, clubs). Either joker can be played on any joker. After a J, the suit it asked for decides (a red joker goes on asked-for hearts or diamonds, a black joker on spades or clubs).
+- **7**: the next player picks up 2. **Joker**: the next player picks up 4. **A**: skips the next player. **J**: wild (unless a pickup is waiting) and names a suit that the next card must match.
+- With a pickup waiting no normal card can be played, and by default no joker either; you draw it (and your turn ends).
 - With no playable card you draw one card and your turn ends.
 - Playing your second-to-last card requires calling "check"; if you don't, you draw 1 as a penalty at your next play.
 - The first player to empty their hand wins (their whole team wins).
 
 The rule table also supports options the shipped rules leave off: stacking, counters, passers, other win conditions (`last_standing`, `weighted_score`), counter-clockwise play, other draw sizes. They are tested against the original engine.
+
+### Joker options
+
+- **Joker over pick cards, whatever the colour.** Some tables let a joker go onto a waiting 7 or a waiting joker regardless of colour. Write it as rule data by listing `'JOKER'` in that pick card's `stackableWith` (the joker adds its 4 to the pickup), `counters` (the joker cancels the pickup) or `passers` (the joker passes the pickup to the next player): over a 7 by editing `specialCards['7']`, over a joker by editing `specialCards['JOKER']`, or both. The card being stackable (`stackable: true`) is needed for `stackableWith`. `test/rules.test.ts` shows the stacking version.
+- **Wild joker (the original engine's rule).** Set `wild: true` on `specialCards['JOKER']`: a joker is then playable on anything, even on a pickup you owe, where it changes nothing (see STATUS.md).
 
 ## Versions
 

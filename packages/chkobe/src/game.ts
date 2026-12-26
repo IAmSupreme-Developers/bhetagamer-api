@@ -54,7 +54,7 @@ export function canPlay(table: ChkobeTable, card: Card, playerId: string, rules:
   if (!top) return false;
   const { matchRules, specialCards, suitRules } = rules;
 
-  // A wild joker can always be played (even on a pending pickup: see STATUS.md).
+  // A wild joker can always be played, even on a pickup you owe (the original engine's rule, kept as an option).
   if (card.isJoker && specialCards['JOKER']?.wild) return true;
 
   // Wild ranks (J) are playable on any card, unless a pickup is waiting.
@@ -68,10 +68,16 @@ export function canPlay(table: ChkobeTable, card: Card, playerId: string, rules:
     return allowed.includes(card.rank);
   }
 
+  // A joker that is not wild goes on another joker (either colour), or on a card of its own colour.
+  if (card.isJoker && top.isJoker) return true;
+
   // The suit a J asked for, else the top card's suit (a joker stands for its colour's two suits).
   const effectiveSuit =
     table.activeSuit ?? (top.isJoker ? (top.suit === 'red' ? suitRules.JOKER_RED : suitRules.JOKER_BLACK) : [top.suit as Suit]);
-  const suitMatch = Array.isArray(effectiveSuit) ? effectiveSuit.includes(card.suit as Suit) : card.suit === effectiveSuit;
+  const wanted: readonly string[] = Array.isArray(effectiveSuit) ? effectiveSuit : [effectiveSuit];
+  // The suits this card counts as: its own, or for a joker its colour's two suits.
+  const cardSuits: readonly string[] = card.isJoker ? (card.suit === 'red' ? suitRules.JOKER_RED : suitRules.JOKER_BLACK) : [card.suit as string];
+  const suitMatch = cardSuits.some((s) => wanted.includes(s));
 
   if (matchRules.canMatchBySuit && suitMatch) return true;
   if (matchRules.canMatchByRank && card.rank === top.rank) return true;

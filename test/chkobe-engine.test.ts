@@ -117,3 +117,28 @@ test('a fresh game deals 7 cards each, a legal starter, and keeps hands out of t
   assert.ok(publicState.players.every((p) => p.hand === undefined), 'no hands in the shared public state');
   assert.equal(engine.getPublicState('a').players.filter((p) => p.hand !== undefined).length, 1, 'only the viewer sees their own hand');
 });
+
+test('the shipped rules treat jokers by colour: a red joker goes on red cards, a black joker on black cards, either on a joker, and none on a pickup you owe', () => {
+  const engine = new NewEngine(CHKOBE_RULES, ['p1', 'p2'], [['p1'], ['p2']]);
+  const st = engine.getState();
+  const me = st.players[st.currentTurn]!.id;
+  const red = { id: 'JOKER_red', rank: 'JOKER', suit: 'red', isJoker: true } as any;
+  const black = { id: 'JOKER_black', rank: 'JOKER', suit: 'black', isJoker: true } as any;
+  const five = (suit: Suit) => ({ id: `5_${suit}`, rank: '5', suit, isJoker: false }) as any;
+
+  for (const suit of SUITS) {
+    st.discardPile.push(five(suit));
+    const redSuit = suit === 'hearts' || suit === 'diamonds';
+    assert.equal(engine.canPlay(red, me), redSuit, `red joker on ${suit}`);
+    assert.equal(engine.canPlay(black, me), !redSuit, `black joker on ${suit}`);
+  }
+  for (const top of [red, black]) {
+    st.discardPile.push(top);
+    assert.equal(engine.canPlay(red, me), true);
+    assert.equal(engine.canPlay(black, me), true);
+  }
+  st.discardPile.push({ id: '7_hearts', rank: '7', suit: 'hearts', isJoker: false } as any);
+  st.pendingPickup = { total: 2, targetPlayerIndex: st.currentTurn };
+  assert.equal(engine.canPlay(red, me), false);
+  assert.equal(engine.canPlay(black, me), false);
+});

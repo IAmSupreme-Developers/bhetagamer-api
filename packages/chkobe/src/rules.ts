@@ -4,6 +4,13 @@ export type WinCondition = 'first_empty' | 'last_standing' | 'weighted_score';
 export interface SpecialCardRule {
   action: 'draw' | 'skip' | 'change_suit';
   amount?: number;
+  /**
+   * Only read for the joker. `true`: the joker is wild, playable on anything, even on a pickup you owe (the engine's
+   * original behaviour). `false` or left out: the joker follows its colour. A red joker (hearts and diamonds) can be
+   * played on a red card or on any joker; a black joker (spades and clubs) on a black card or on any joker. To let a
+   * joker also go on a 7 or a joker that is waiting as a pickup, whatever the colour, list 'JOKER' in that card's
+   * `stackableWith`, `counters` or `passers` (what the joker then does to the pickup).
+   */
   wild?: boolean;
   stackable?: boolean;
   stackableWith?: string[];
@@ -56,8 +63,9 @@ export const CHKOBE_RULES: ChkobeRules = {
     '7': { action: 'draw', amount: 2, stackable: false },
     A: { action: 'skip' },
     J: { action: 'change_suit' },
-    // A joker is wild and makes the next player pick up 4.
-    JOKER: { action: 'draw', amount: 4, wild: true, stackable: false },
+    // A joker makes the next player pick up 4. It is red or black and is played on a card of its own colour
+    // (red: hearts and diamonds, black: spades and clubs) or on another joker. It is not wild.
+    JOKER: { action: 'draw', amount: 4, stackable: false },
   },
   suitRules: {
     JOKER_RED:   ['hearts', 'diamonds'],

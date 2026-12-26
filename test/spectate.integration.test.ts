@@ -112,7 +112,11 @@ async function spectate(game: string, roomId: string, sessionId: string) {
   return { viewer, joined };
 }
 
-const noSeatDetails = (payload: unknown) => ['socketId', 'isBot', 'difficulty', 'botId'].filter((k) => JSON.stringify(payload).includes(`"${k}"`));
+// A game's own `scene` (archery's shoot-out level is called `difficulty`) is game state, not a seat detail, so it is skipped.
+const noSeatDetails = (payload: unknown) => {
+  const json = JSON.stringify(payload, (key, value) => (key === 'scene' ? undefined : value));
+  return ['socketId', 'isBot', 'difficulty', 'botId'].filter((k) => json.includes(`"${k}"`));
+};
 
 describe('chkobe: a viewer sees the table, never a hand', () => {
   test('the join state is the public table state, every hand is hidden, and no seat details are sent', async () => {

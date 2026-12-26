@@ -28,6 +28,24 @@ function table(top: Card, counts: number[] = [5, 5], patch: Partial<ChkobeTable>
   };
 }
 
+/** The original engine's rule, kept as an option: a joker is wild (playable on anything, even on a pickup you owe). */
+const WILD_JOKER_RULES: ChkobeRules = {
+  ...CHKOBE_RULES,
+  specialCards: { ...CHKOBE_RULES.specialCards, JOKER: { ...CHKOBE_RULES.specialCards['JOKER']!, wild: true } },
+};
+
+/** The variant where a joker may go onto a waiting 7 or a waiting joker whatever the colours, adding its 4 to the pickup. */
+const JOKER_OVER_PICKS: ChkobeRules = {
+  ...CHKOBE_RULES,
+  specialCards: {
+    ...CHKOBE_RULES.specialCards,
+    '7': { ...CHKOBE_RULES.specialCards['7']!, stackable: true, stackableWith: ['JOKER'] },
+    JOKER: { ...CHKOBE_RULES.specialCards['JOKER']!, stackable: true, stackableWith: ['JOKER'] },
+  },
+};
+
+const SUIT_COLOUR: Record<Suit, 'red' | 'black'> = { hearts: 'red', diamonds: 'red', spades: 'black', clubs: 'black' };
+
 function ok<T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> {
   assert.equal(r.ok, true, JSON.stringify(r));
   return r as Extract<T, { ok: true }>;
@@ -69,9 +87,8 @@ test('only the player to move can play', () => {
   assert.equal(canPlay(t, card('K', 'hearts'), 'nobody'), false);
 });
 
-test('a joker can always be played; a J can be played on anything unless a pickup is waiting', () => {
+test('a J can be played on anything unless a pickup is waiting', () => {
   const t = table(card('5', 'hearts'));
-  assert.equal(canPlay(t, redJoker, 'p1'), true);
   assert.equal(canPlay(t, card('J', 'spades'), 'p1'), true);
   const waiting = table(card('7', 'hearts'), [5, 5], { pendingPickup: { total: 2, targetPlayerIndex: 0 } });
   assert.equal(canPlay(waiting, card('J', 'spades'), 'p1'), false, 'J is blocked while a pickup is waiting');
@@ -88,15 +105,56 @@ test('a joker on the pile counts as its colour: red = hearts or diamonds, black 
   assert.equal(canPlay(onBlack, card('4', 'hearts'), 'p1'), false);
 });
 
+test('a joker follows its colour: red goes on hearts and diamonds, black on spades and clubs, never on the other colour', () => {
+  for (const suit of ['hearts', 'diamonds', 'spades', 'clubs'] as Suit[]) {
+    const t = table(card('5', suit)); // a 5, so nothing can match by rank
+    assert.equal(canPlay(t, redJoker, 'p1'), SUIT_COLOUR[suit] === 'red', `red joker on ${suit}`);
+    assert.equal(canPlay(t, blackJoker, 'p1'), SUIT_COLOUR[suit] === 'black', `black joker on ${suit}`);
+  }
+});
+
+test('a joker can go on any joker, whatever the colour of either, even when matching by rank is off', () => {
+  const rankOff: ChkobeRules = { ...CHKOBE_RULES, matchRules: { canMatchByRank: false, canMatchBySuit: true } };
+  for (const top of [redJoker, blackJoker]) {
+    for (const joker of [redJoker, blackJoker]) {
+      assert.equal(canPlay(table(top), joker, 'p1'), true, `${joker.id} on ${top.id}`);
+      assert.equal(canPlay(table(top), joker, 'p1', rankOff), true, `${joker.id} on ${top.id}, rank matching off`);
+    }
+  }
+});
+
+test('a joker follows the suit a J asked for', () => {
+  const asked = (suit: Suit) => table(card('J', 'spades'), [5, 5], { activeSuit: suit });
+  assert.equal(canPlay(asked('diamonds'), redJoker, 'p1'), true);
+  assert.equal(canPlay(asked('diamonds'), blackJoker, 'p1'), false);
+  assert.equal(canPlay(asked('clubs'), blackJoker, 'p1'), true);
+  assert.equal(canPlay(asked('clubs'), redJoker, 'p1'), false);
+});
+
+test('with suit matching turned off a joker only goes on another joker', () => {
+  const suitOff: ChkobeRules = { ...CHKOBE_RULES, matchRules: { canMatchByRank: true, canMatchBySuit: false } };
+  assert.equal(canPlay(table(card('5', 'hearts')), redJoker, 'p1', suitOff), false);
+  assert.equal(canPlay(table(blackJoker), redJoker, 'p1', suitOff), true);
+});
+
+test('by default no joker can be played onto a pickup you owe, whatever its colour', () => {
+  const owing7 = table(card('7', 'hearts'), [5, 5, 5], { currentTurn: 1, pendingPickup: { total: 2, targetPlayerIndex: 1 } });
+  const owingJoker = table(redJoker, [5, 5, 5], { currentTurn: 1, pendingPickup: { total: 4, targetPlayerIndex: 1 } });
+  for (const owing of [owing7, owingJoker]) {
+    assert.equal(canPlay(owing, redJoker, 'p2'), false);
+    assert.equal(canPlay(owing, blackJoker, 'p2'), false);
+  }
+});
+
 test('after a J the asked-for suit is what counts, not the J', () => {
   const t = table(card('J', 'hearts'), [5, 5], { activeSuit: 'spades' });
   assert.equal(canPlay(t, card('3', 'spades'), 'p1'), true);
   assert.equal(canPlay(t, card('3', 'hearts'), 'p1'), false, "the J's own suit no longer matters");
 });
 
-test('legalPlays picks the playable cards out of a hand', () => {
+test('legalPlays picks the playable cards out of a hand, jokers by colour', () => {
   const t = table(card('5', 'hearts'));
-  const hand = [card('K', 'hearts'), card('K', 'spades'), card('5', 'clubs'), redJoker];
+  const hand = [card('K', 'hearts'), card('K', 'spades'), card('5', 'clubs'), redJoker, blackJoker];
   assert.deepEqual(legalPlays(t, hand, 'p1').map((c) => c.id), ['K_hearts', '5_clubs', 'JOKER_red']);
 });
 
@@ -118,9 +176,14 @@ test('a 7 makes the next player owe a pickup of 2, and the turn goes to them', (
   assert.deepEqual(drawPlan(r.table, 'p2'), { ok: true, kind: 'pickup', count: 2 });
 });
 
-test('a joker makes the next player owe 4 and can be played on anything', () => {
-  const r = ok(applyPlay(table(card('5', 'hearts'), [5, 5, 5]), { playerId: 'p1', card: blackJoker }));
-  assert.deepEqual(r.table.pendingPickup, { total: 4, targetPlayerIndex: 1 });
+test('a joker played on a card of its colour, or on a joker, makes the next player owe 4', () => {
+  const onRed = ok(applyPlay(table(card('5', 'hearts'), [5, 5, 5]), { playerId: 'p1', card: redJoker }));
+  assert.deepEqual(onRed.table.pendingPickup, { total: 4, targetPlayerIndex: 1 });
+  const onBlack = ok(applyPlay(table(card('5', 'clubs'), [5, 5, 5]), { playerId: 'p1', card: blackJoker }));
+  assert.deepEqual(onBlack.table.pendingPickup, { total: 4, targetPlayerIndex: 1 });
+  const onJoker = ok(applyPlay(table(redJoker, [5, 5, 5]), { playerId: 'p1', card: blackJoker }));
+  assert.deepEqual(onJoker.table.pendingPickup, { total: 4, targetPlayerIndex: 1 });
+  assert.deepEqual(applyPlay(table(card('5', 'hearts'), [5, 5, 5]), { playerId: 'p1', card: blackJoker }), { ok: false, reason: 'invalid_card' });
 });
 
 test('an A skips the next player', () => {
@@ -346,10 +409,40 @@ test('RULES_VERSION equals the package.json version', async () => {
 
 // ── Behaviour of the original engine that looks odd but is kept as it was (see STATUS.md "Observed, not changed") ───
 
-test('kept as the original: a joker can be played onto a pickup you owe, and the pickup and the turn stay with you', () => {
+// ── Jokers: the owner's rule (colour), the variant (over pick cards) and the original wild joker as an option ───
+
+test('variant: a joker can go onto a waiting 7 or joker whatever the colour, and adds its 4 to the pickup', () => {
+  const owing7 = table(card('7', 'hearts'), [5, 5, 5], { currentTurn: 1, pendingPickup: { total: 2, targetPlayerIndex: 1 } });
+  for (const joker of [redJoker, blackJoker]) assert.equal(canPlay(owing7, joker, 'p2', JOKER_OVER_PICKS), true, `${joker.id} over a 7`);
+  assert.equal(canPlay(owing7, card('K', 'hearts'), 'p2', JOKER_OVER_PICKS), false, 'only the joker, not any card');
+  const stacked = ok(applyPlay(owing7, { playerId: 'p2', card: blackJoker }, JOKER_OVER_PICKS));
+  assert.deepEqual(stacked.table.pendingPickup, { total: 6, targetPlayerIndex: 2 });
+  assert.equal(stacked.table.currentTurn, 2);
+
+  const owingJoker = table(redJoker, [5, 5, 5], { currentTurn: 1, pendingPickup: { total: 4, targetPlayerIndex: 1 } });
+  for (const joker of [redJoker, blackJoker]) assert.equal(canPlay(owingJoker, joker, 'p2', JOKER_OVER_PICKS), true, `${joker.id} over a joker`);
+  const again = ok(applyPlay(owingJoker, { playerId: 'p2', card: blackJoker }, JOKER_OVER_PICKS));
+  assert.deepEqual(again.table.pendingPickup, { total: 8, targetPlayerIndex: 2 });
+});
+
+test('variant: allowed over a 7 only, or over a joker only', () => {
+  const sevenOnly: ChkobeRules = { ...CHKOBE_RULES, specialCards: { ...CHKOBE_RULES.specialCards, '7': { ...CHKOBE_RULES.specialCards['7']!, stackable: true, stackableWith: ['JOKER'] } } };
+  const owing7 = table(card('7', 'hearts'), [5, 5, 5], { currentTurn: 1, pendingPickup: { total: 2, targetPlayerIndex: 1 } });
+  const owingJoker = table(redJoker, [5, 5, 5], { currentTurn: 1, pendingPickup: { total: 4, targetPlayerIndex: 1 } });
+  assert.equal(canPlay(owing7, blackJoker, 'p2', sevenOnly), true);
+  assert.equal(canPlay(owingJoker, blackJoker, 'p2', sevenOnly), false);
+
+  const jokerOnly: ChkobeRules = { ...CHKOBE_RULES, specialCards: { ...CHKOBE_RULES.specialCards, JOKER: { ...CHKOBE_RULES.specialCards['JOKER']!, stackable: true, stackableWith: ['JOKER'] } } };
+  assert.equal(canPlay(owing7, blackJoker, 'p2', jokerOnly), false);
+  assert.equal(canPlay(owingJoker, blackJoker, 'p2', jokerOnly), true);
+});
+
+test('wild jokers, the original engine\'s rule, stay available as an option: playable on anything, even on a pickup you owe', () => {
+  assert.equal(canPlay(table(card('5', 'hearts')), blackJoker, 'p1', WILD_JOKER_RULES), true);
+  assert.equal(canPlay(table(card('5', 'clubs')), redJoker, 'p1', WILD_JOKER_RULES), true);
   const owing = table(card('7', 'hearts'), [5, 5, 5], { currentTurn: 1, pendingPickup: { total: 2, targetPlayerIndex: 1 } });
-  assert.equal(canPlay(owing, redJoker, 'p2'), true, 'the wild joker is allowed even on a pickup');
-  const r = ok(applyPlay(owing, { playerId: 'p2', card: redJoker }));
+  assert.equal(canPlay(owing, redJoker, 'p2', WILD_JOKER_RULES), true, 'the wild joker is allowed even on a pickup');
+  const r = ok(applyPlay(owing, { playerId: 'p2', card: redJoker }, WILD_JOKER_RULES));
   assert.deepEqual(r.table.pendingPickup, { total: 2, targetPlayerIndex: 1 }, 'the pickup is neither stacked nor cleared, and the joker adds no 4');
   assert.equal(r.table.currentTurn, 1, 'it is still the same player\'s turn');
 });
