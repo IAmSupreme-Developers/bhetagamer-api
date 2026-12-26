@@ -20,7 +20,7 @@ import type { GameType, MatchType } from '@/lib/gaas/types';
  */
 
 /** Games that have a web client page under /games/<page>/<token>. */
-const GAME_PAGES: readonly GameType[] = ['tictactoe', 'ludo', 'connect4', 'checkers', 'chkobe'];
+const GAME_PAGES: readonly GameType[] = ['tictactoe', 'ludo', 'connect4', 'checkers', 'chkobe', 'archery'];
 /** A game's page is named after the game unless it is listed here: chkobe's page is /games/checkupcards. */
 const PAGE_NAMES: Partial<Record<GameType, string>> = { chkobe: 'checkupcards' };
 const MATCH_TYPES: readonly MatchType[] = ['matchmaking', 'bot'];
