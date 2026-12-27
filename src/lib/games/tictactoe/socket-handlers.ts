@@ -6,7 +6,8 @@ import { GroupMatchmaker } from '@/lib/game-engine-multi/GroupMatchmakerV2';
 import { buildMatchPayload, groupsFromPlayers } from '../shared/multi/group-utils';
 import { createGameRoom } from '../shared/multi/room-factory';
 import { getMatchConfig } from '../shared/game-configs';
-import type { MatchGroup } from '@/lib/gaas/types';
+import type { MatchGroup, MatchStartInfo } from '@/lib/gaas/types';
+import { registerAbortHook } from '../shared/abort';
 import { initialState, buildMatchRecord, RULES_VERSION } from '@beta-gamer/tictactoe';
 import type { Cell, Mark } from '@beta-gamer/tictactoe';
 import { playMove } from './move';
@@ -79,6 +80,7 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
     afkTimeoutSeconds: number,
     afkWarnSeconds: number,
     matchGroups?: MatchGroup[],
+    matchInfo?: MatchStartInfo,
   ) => {
     const start = initialState();
     const initialGameData: TicTacToeGameData = {
@@ -100,6 +102,7 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
         ? { event: 'tictactoe:afk_warning', enabled: true, onForfeit: onAfkForfeit, config: afkCfg(initialGameData) }
         : undefined,
       matchGroups,
+      matchInfo,
     });
 
     const base = { roomId: room.id, players: publicPlayers(room.players), board: initialGameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled, afkTimeoutSeconds, afkWarnSeconds, rulesVersion: RULES_VERSION };
@@ -118,6 +121,16 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
     ns.to(roomId).emit('game:over', { winner, reason: 'disconnect' });
   });
 
+  // The tenant stopped this match (POST /v1/rooms/:roomId/abort). No winner. The players are told with `game:over`, which
+  // carries `reason: 'cancelled'` plus the tenant's own text as `abortReason`; the tenant's `game.ended` webhook carries
+  // the same text in result.finalState.
+  registerAbortHook(GAME, (roomId, { reason }) => {
+    clearAfkTimer(roomId);
+    gameStateManager.endGame(roomId, undefined);
+    ns.to(roomId).emit('game:over', { winner: undefined, reason: 'cancelled', abortReason: reason });
+    safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
+  });
+
   const onAfkForfeit = (roomId: string, loserId: string) => {
     const r = gameStateManager.getRoom(roomId);
     const winner = r?.players.find(p => p.id !== loserId);
@@ -126,7 +139,7 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
 
   // ── Matchmaker ───────────────────────────────────────────────────────────
   const matchmaker = new GroupMatchmaker(
-    (_game: string, groups: MatchGroup[]) => {
+    (_game: string, groups: MatchGroup[], _config, info) => {
       const [g1, g2] = groups;
       if (!g1 || !g2) return;
       const p1 = g1.players[0];
@@ -142,7 +155,7 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
       const player2: Player = { id: p2.playerId, socketId: p2.socketId, username: p2.username, elo: DEFAULT_ELO, groupId: g2.id };
 
       const sessionId = p1.sessionId ?? p2.sessionId;
-      startRoom(p1Socket, player1, player2, p2Socket, sessionId, true, DEFAULT_AFK_TIMEOUT_SEC, DEFAULT_AFK_WARN_SEC, groups);
+      startRoom(p1Socket, player1, player2, p2Socket, sessionId, true, DEFAULT_AFK_TIMEOUT_SEC, DEFAULT_AFK_WARN_SEC, groups, info);
     },
     ns,
   );
@@ -172,7 +185,7 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
     const pool = matchmaker.getPool(GAME, tenantId, config);
     const groups = pool.filter((g) => groupIds.includes(g.id));
     if (groups.length < config.minGroups) { callback(null); return; }
-    matchmaker.startMatch(GAME, tenantId, groups, config);
+    matchmaker.startMatch(GAME, tenantId, groups, config, { origin: 'hosted_rest' });
     callback({ groupCount: groups.length });
   });
 
@@ -349,7 +362,10 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
         socket.emit('error', { message: 'Not enough groups to start match', code: 'NOT_ENOUGH_GROUPS' });
         return;
       }
-      matchmaker.startMatch(GAME, tenantId, groups, config);
+      matchmaker.startMatch(GAME, tenantId, groups, config, {
+        origin: 'hosted_socket',
+        ...(session?.playerId ? { initiatedBy: { playerId: session.playerId, sessionId: session.sessionId } } : {}),
+      });
       socket.emit('hosted:match_started', { groupCount: groups.length });
     });
 

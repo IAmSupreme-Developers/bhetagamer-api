@@ -258,6 +258,18 @@ export interface MatchGroup {
 }
 
 /**
+ * How a match came to be started, sent on the `match.started` webhook so a tenant can tell a match it asked for from one
+ * somebody else started. `queue`: the public queue. `hosted_rest`: the tenant's own backend, through /v1/matchmaking/hosted/*.
+ * `hosted_socket`: a connected player, through the hosted:submit_group / hosted:start_match socket events (`initiatedBy` is
+ * that player). `hosted`: a hosted start whose game does not say which of the two.
+ */
+export interface MatchStartInfo {
+  origin: 'queue' | 'hosted_rest' | 'hosted_socket' | 'hosted';
+  /** The player whose socket started the match. Only set for `hosted_socket`. */
+  initiatedBy?: { playerId: string; sessionId?: string };
+}
+
+/**
  * The resolved match structure passed to onMatchFound.
  * groups is Array<MatchGroup> — each MatchGroup is one team/side.
  * The nested player arrays within each group are the teammates.

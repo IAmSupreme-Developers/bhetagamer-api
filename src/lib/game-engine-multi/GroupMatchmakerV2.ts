@@ -1,6 +1,6 @@
 import { Namespace } from 'socket.io';
 import { v4 as uuidv4 } from 'uuid';
-import { MatchPlayer, MatchGroup, MatchConfig, GameType } from '../gaas/types';
+import { MatchPlayer, MatchGroup, MatchConfig, GameType, MatchStartInfo } from '../gaas/types';
 import { dispatchWebhook } from '../gaas/events';
 import { gameStateManager } from './GameStateManager';
 
@@ -86,7 +86,7 @@ interface HostedMatch {
   createdAt: number;
 }
 
-type OnMatchFound = (game: string, groups: MatchGroup[], config: MatchConfig) => void;
+type OnMatchFound = (game: string, groups: MatchGroup[], config: MatchConfig, info?: MatchStartInfo) => void;
 
 export class GroupMatchmaker {
   // ── Unified: tickets, partitioned by game + tenantId + config + matchmakingType ──
@@ -320,7 +320,7 @@ export class GroupMatchmaker {
    *   trusts onMatchFound firing) — the record exists for future
    *   reference/inspection, not because anything reads it yet.
    */
-  startMatch(game: string, tenantId: string, groups: MatchGroup[], config: MatchConfig): void {
+  startMatch(game: string, tenantId: string, groups: MatchGroup[], config: MatchConfig, info: MatchStartInfo = { origin: 'hosted' }): void {
     const key = this.partitionKey(game, tenantId, config, 'hosted');
     const pool = this.partitions.get(key) ?? [];
     const groupIds = new Set(groups.map(g => g.id));
@@ -332,7 +332,7 @@ export class GroupMatchmaker {
     const matchId = uuidv4();
     this.hostedMatches.set(matchId, { id: matchId, matchmakingType: 'hosted', tickets: matched, createdAt: Date.now() });
 
-    this.onMatchFound(game, groups, config);
+    this.onMatchFound(game, groups, config, info);
   }
 
   /**
@@ -696,7 +696,7 @@ export class GroupMatchmaker {
     }
 
     const groups: MatchGroup[] = matched.map(t => ({ id: t.id, players: t.players, rating: 1, createdAt: t.createdAt }));
-    this.onMatchFound(game, groups, config);
+    this.onMatchFound(game, groups, config, { origin: 'queue' });
   }
 
   // ── Internal: Timers (auto-queue only, unchanged) ─────────────────

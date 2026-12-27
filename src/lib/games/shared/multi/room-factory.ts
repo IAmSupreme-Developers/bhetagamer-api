@@ -37,7 +37,7 @@ import { gameStateManager, Player, GameRoom, BaseGameData } from '../../../game-
 import { groupsFromPlayers } from './group-utils';
 import { safeActivateSession } from '../lifecycle';
 import { startAfkTimer, AfkConfig } from '../multi/afk-timers';
-import type { GameType, MatchGroup } from '../../../gaas/types';
+import type { GameType, MatchGroup, MatchStartInfo } from '../../../gaas/types';
 
 export interface AfkOptions {
   /** Socket event name for AFK warnings, e.g. 'connect4:afk_warning' */
@@ -88,6 +88,12 @@ export interface CreateGameRoomOptions {
    * those, same as today.
    */
   matchGroups?: MatchGroup[];
+  /**
+   * How the match was started (queue, hosted REST, hosted socket) and, for a socket start, who sent it. Added to the
+   * `match.started` webhook as `origin` / `initiatedBy` so a tenant can tell a match it asked for from one it did not.
+   * Omit it and the webhook simply carries neither field.
+   */
+  matchInfo?: MatchStartInfo;
 }
 
 export interface GameRoomHandle {
@@ -106,7 +112,7 @@ export function createGameRoom(
   const {
     game, players, sockets, groups, namespace,
     sessionId, initialGameData, afk, roomCode,
-    tenantId, mode, matchType, matchGroups,
+    tenantId, mode, matchType, matchGroups, matchInfo,
   } = opts;
 
   if (players.length === 0) throw new Error(`[${game}] createGameRoom: players array is empty`);
@@ -166,6 +172,8 @@ export function createGameRoom(
           matchId: room.id,
           startedAt: new Date(room.createdAt).toISOString(),
           sessionIds: Object.values(playerSessionIds),
+          ...(matchInfo ? { origin: matchInfo.origin } : {}),
+          ...(matchInfo?.initiatedBy ? { initiatedBy: matchInfo.initiatedBy } : {}),
           groups: matchGroups.map(g => ({
             groupId: g.id,
             players: g.players.map(p => ({ playerId: p.playerId, sessionId: p.sessionId, displayName: p.username })),
