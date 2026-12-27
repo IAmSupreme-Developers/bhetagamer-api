@@ -37,6 +37,13 @@ Package version 0.1.0. Last updated 4 Dec 2026. Built to match the finished tict
 - The handler records each move as `{ column, position, playerId }` in the room's move history, while PlayerGrader casts the record's moves to `number[]` and BotTrainer reads them as numbers. Check that before relying on either for Connect 4 records.
 - No license file yet (same as tictactoe); the package is not marked private.
 
+## Added 27 Dec 2026: match record
+
+- `buildMatchRecord(moves, config?)` replays the columns played from a fresh game and returns `{ ok: true, record: { moves, snapshot, rulesVersion } }`, or `{ ok: false, reason, at }` naming the first illegal move. Same idea and shape as the tictactoe package. The board settings travel in `snapshot` (`rows`, `cols`, `winLength`).
+- Tests (ran): `test/match-record.test.ts`, 6 tests including 400 random games checked against the original engine in `reference/` (same final board and result, and replaying the record gives the snapshot back). Mutation-checked four ways (wrong `at`, snapshot not final, moves kept by reference, last move skipped): each fails tests.
+- Server: `src/lib/games/connect4/socket-handlers.ts` registers the record so the `game.ended` webhook carries `moves`, `snapshot` and `rulesVersion`; `test/connect4-webhook-moves.test.ts` (5 tests, mutation-checked three ways).
+- Still not done: publish to npm (owner), app and bots integration of the published package.
+
 ## Next steps
 
 1. Run `pnpm install && pnpm build` where network exists, and `npm pack --dry-run` (expect only dist, vectors, README.md, package.json).

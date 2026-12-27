@@ -25,7 +25,7 @@ var RULES = Object.freeze({
 });
 
 // src/version.ts
-var RULES_VERSION = "0.1.0";
+var RULES_VERSION = "0.1.2";
 
 // src/game.ts
 function initialState() {

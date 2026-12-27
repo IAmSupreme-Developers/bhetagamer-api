@@ -2,7 +2,8 @@ import { landingRow, cellIndex } from './board';
 import {
   DEFAULT_COLS, DEFAULT_ROWS, DEFAULT_WIN_LENGTH, FIRST_DISC, MAX_DIMENSION, MIN_WIN_LENGTH,
 } from './rules';
-import type { C4Config, C4Move, C4State, C4Status, Cell, Disc, MoveResult } from './types';
+import { RULES_VERSION } from './version';
+import type { C4Config, C4Move, C4State, C4Status, Cell, Disc, MatchRecordResult, MoveResult } from './types';
 
 function isInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value);
@@ -146,4 +147,20 @@ export function applyMove(state: C4State, move: C4Move): MoveResult {
 /** Shorthand for applyMove(state, { column }). */
 export function drop(state: C4State, column: number): MoveResult {
   return applyMove(state, { column });
+}
+
+/**
+ * The record of a played match, built by replaying its columns from a fresh game (same board settings as the match; the
+ * standard 6 x 7, four in a row, when `config` is left out). The tenant keeps what this returns, so it must agree with the
+ * rules: a move that is not legal at its turn gives `{ ok: false, reason, at }` instead of a record, with `at` the index of
+ * the first such move. Throws RangeError for impossible board settings, like `initialState`.
+ */
+export function buildMatchRecord(moves: readonly number[], config?: C4Config): MatchRecordResult {
+  let state = initialState(config);
+  for (let i = 0; i < moves.length; i++) {
+    const result = applyMove(state, { column: moves[i]! });
+    if (!result.ok) return { ok: false, reason: result.reason, at: i };
+    state = result.state;
+  }
+  return { ok: true, record: { moves: moves.slice(), snapshot: state, rulesVersion: RULES_VERSION } };
 }

@@ -1,4 +1,4 @@
-export { initialState, legalMoves, legalColumns, applyMove, drop, status, isC4State, otherDisc } from './game';
+export { initialState, legalMoves, legalColumns, applyMove, drop, status, isC4State, otherDisc, buildMatchRecord } from './game';
 export { cellIndex, cellRowCol, landingRow, mirrorColumn, mirrorIndex } from './board';
 export { Connect4 } from './connect4';
 export {
@@ -15,4 +15,6 @@ export type {
   C4Status,
   RejectReason,
   MoveResult,
+  C4MatchRecord,
+  MatchRecordResult,
 } from './types';

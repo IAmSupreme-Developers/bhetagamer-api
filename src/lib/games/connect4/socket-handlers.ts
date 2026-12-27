@@ -7,8 +7,10 @@ import { buildMatchPayload, groupsFromPlayers } from '../shared/multi/group-util
 import { createGameRoom } from '../shared/multi/room-factory';
 import { getMatchConfig } from '../shared/game-configs';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
-import type { MatchGroup } from '@/lib/gaas/types';
-import { initialState, DEFAULT_ROWS, DEFAULT_COLS, RULES_VERSION } from '@beta-gamer/connect4';
+import { registerWebhookRecord } from '../shared/session';
+import type { MatchGroup, MatchStartInfo } from '@/lib/gaas/types';
+import { registerAbortHook } from '../shared/abort';
+import { initialState, buildMatchRecord, DEFAULT_ROWS, DEFAULT_COLS, DEFAULT_WIN_LENGTH, RULES_VERSION } from '@beta-gamer/connect4';
 import type { Cell, Disc } from '@beta-gamer/connect4';
 import { playMove } from './move';
 import { startAfkTimer, clearAfkTimer, AfkConfig } from '../shared/multi/afk-timers';
@@ -42,6 +44,17 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
   const ns = io.of('/connect4');
   attachSessionAuth(ns); // reject handshake before any game:* event can fire
 
+  // What the tenant is sent when a match ends: the columns played and the final state, built by the rules package from the
+  // moves so the two always agree. If the stored moves are somehow not a legal game, fall back to what the room holds.
+  registerWebhookRecord(GAME, (room) => {
+    const moves = room.moveHistory.map((m) => (m as { column: number }).column);
+    const built = buildMatchRecord(moves);
+    if (built.ok) return { ...built.record };
+    console.error(`[${GAME}] stored moves are not a legal game (${built.reason} at move ${built.at}); sending the room's own board`);
+    const gd = room.gameData as unknown as Connect4GameData;
+    return { moves, snapshot: { rows: DEFAULT_ROWS, cols: DEFAULT_COLS, winLength: DEFAULT_WIN_LENGTH, board: gd.board, turn: gd.currentPlayer }, rulesVersion: RULES_VERSION };
+  });
+
   const afkCfg = (gd: Connect4GameData): AfkConfig => ({
     timeoutMs: gd.afkTimeoutSeconds * 1000,
     warnMs: (gd.afkTimeoutSeconds - gd.afkWarnSeconds) * 1000,
@@ -65,6 +78,16 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
     ns.to(roomId).emit('game:over', { winner, reason: 'disconnect' });
   });
 
+  // The tenant stopped this match (POST /v1/rooms/:roomId/abort). No winner. The players are told with `game:over`, which
+  // carries `reason: 'cancelled'` plus the tenant's own text as `abortReason`; the tenant's `game.ended` webhook carries
+  // the same text in result.finalState.
+  registerAbortHook(GAME, (roomId, { reason }) => {
+    clearAfkTimer(roomId);
+    gameStateManager.endGame(roomId, undefined);
+    ns.to(roomId).emit('game:over', { winner: undefined, reason: 'cancelled', abortReason: reason });
+    safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
+  });
+
   const onAfkForfeit = (roomId: string, loserId: string) => {
     const r = gameStateManager.getRoom(roomId);
     const winner = r?.players.find(p => p.id !== loserId);
@@ -81,6 +104,7 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
     afkWarnSeconds: number,
     groups?: string[][],
     matchGroups?: MatchGroup[],
+    matchInfo?: MatchStartInfo,
   ) => {
     const [player, p2] = players;
     const start = initialState();
@@ -110,6 +134,7 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
         ? { event: 'connect4:afk_warning', enabled: true, onForfeit: onAfkForfeit, config: afkCfg(initialGameData) }
         : undefined,
       matchGroups,
+      matchInfo,
     });
 
     // Game-specific game:started emit
@@ -132,10 +157,10 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
 
   // ── Matchmaker ───────────────────────────────────────────────────────────
   const matchmaker = new GroupMatchmaker(
-    (_game: string, matchGroups: MatchGroup[], _config: any) => {
+    (_game: string, matchGroups: MatchGroup[], _config: any, info?: MatchStartInfo) => {
       const { players, sockets, groups } = buildMatchPayload(matchGroups, ns);
       const sessionId = matchGroups[0]?.players[0]?.sessionId ?? matchGroups[1]?.players[0]?.sessionId;
-      startRoom(players, sockets, sessionId, true, DEFAULT_AFK_TIMEOUT_SEC, DEFAULT_AFK_WARN_SEC, groups, matchGroups);
+      startRoom(players, sockets, sessionId, true, DEFAULT_AFK_TIMEOUT_SEC, DEFAULT_AFK_WARN_SEC, groups, matchGroups, info);
     },
     ns,
   );
@@ -163,7 +188,7 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
     const pool = matchmaker.getPool(GAME, tenantId, config);
     const groups = pool.filter((g) => groupIds.includes(g.id));
     if (groups.length < config.minGroups) { callback(null); return; }
-    matchmaker.startMatch(GAME, tenantId, groups, config);
+    matchmaker.startMatch(GAME, tenantId, groups, config, { origin: 'hosted_rest' });
     callback({ groupCount: groups.length });
   });
 
@@ -303,6 +328,13 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
      * mechanism — a different, pre-existing pattern, unrelated to
      * GroupMatchmaker's tenant-isolated hosted pool.
      */
+    /**
+     * ⚠️ USE AT YOUR OWN RISK. Supported, not deprecated, but these two events trust the client. The ids in `playerIds` are
+     * NOT compared with the caller, so any connected player can name any other connected, free player into a match. Players
+     * already in a room, the public queue or a hosted group are refused (see GroupMatchmaker.busyReason). With a live backend,
+     * prefer the REST routes: the API key proves who is asking. A match started this way says so in its `match.started`
+     * webhook (`origin: 'hosted_socket'`, `initiatedBy`), and the tenant can stop it with POST /v1/rooms/:roomId/abort.
+     */
     socket.on('hosted:submit_group', (data: { playerIds: string[] }) => {
       const session = requireSession(socket);
       const config = session?.matchConfig ?? getMatchConfig(GAME);
@@ -336,7 +368,10 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
         socket.emit('error', { message: 'Not enough groups to start match', code: 'NOT_ENOUGH_GROUPS' });
         return;
       }
-      matchmaker.startMatch(GAME, tenantId, groups, config);
+      matchmaker.startMatch(GAME, tenantId, groups, config, {
+        origin: 'hosted_socket',
+        ...(session?.playerId ? { initiatedBy: { playerId: session.playerId, sessionId: session.sessionId } } : {}),
+      });
       socket.emit('hosted:match_started', { groupCount: groups.length });
     });
 

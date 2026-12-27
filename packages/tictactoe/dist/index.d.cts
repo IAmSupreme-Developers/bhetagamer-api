@@ -117,6 +117,6 @@ declare const RULES: Readonly<{
     description: readonly string[];
 }>;
 
-declare const RULES_VERSION = "0.1.0";
+declare const RULES_VERSION = "0.1.2";
 
 export { BOARD_SIZE, type Cell, FIRST_MARK, type Mark, type MatchRecordResult, type MoveResult, RULES, RULES_VERSION, type RejectReason, TicTacToe, type TttEvent, type TttMatchRecord, type TttMove, type TttState, type TttStatus, WINNING_LINES, applyMove, buildMatchRecord, initialState, isTttState, legalMoves, otherMark, status };

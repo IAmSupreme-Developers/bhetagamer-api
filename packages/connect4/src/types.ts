@@ -51,3 +51,20 @@ export type RejectReason = 'game_over' | 'bad_column' | 'column_full';
 export type MoveResult =
   | { ok: true; state: C4State; events: C4Event[] }
   | { ok: false; reason: RejectReason };
+
+/**
+ * What a finished match is recorded as (the server sends it to the tenant in the `game.ended` webhook, which keeps it).
+ * `moves` are the columns dropped into, oldest first (red made the first move, so odd positions are yellow). `snapshot` is
+ * the final state. Replaying `moves` from `initialState(config)` with `applyMove` gives `snapshot` back; `buildMatchRecord`
+ * guarantees it. The board settings are inside `snapshot` (`rows`, `cols`, `winLength`).
+ */
+export interface C4MatchRecord {
+  moves: number[];
+  snapshot: C4State;
+  /** RULES_VERSION of the rules that produced the record. */
+  rulesVersion: string;
+}
+
+export type MatchRecordResult =
+  | { ok: true; record: C4MatchRecord }
+  | { ok: false; reason: RejectReason; /** Index in `moves` of the first move that is not legal. */ at: number };

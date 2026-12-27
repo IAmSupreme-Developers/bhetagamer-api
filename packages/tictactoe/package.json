@@ -1,6 +1,6 @@
 {
   "name": "@beta-gamer/tictactoe",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Pure tic-tac-toe rules for beta-gamer: shared by the server and apps, chess.js-style.",
   "type": "module",
   "sideEffects": false,
