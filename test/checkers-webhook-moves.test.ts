@@ -148,6 +148,15 @@ test('a queued match that ends by resignation: game.ended carries every move, ol
   assert.deepEqual(data.moves.map((m: any) => m.move), plies);
   assert.deepEqual(data.moves.map((m: any) => m.playerId), [first, second, first, second].map((c) => c.playerId));
   assert.ok(data.moves.every((m: any) => typeof m.timestamp === 'number'));
+  // the final state and the rules version come with the moves: replaying the moves with the shared rules gives the snapshot
+  assert.equal(data.rulesVersion, pkg.RULES_VERSION);
+  let state = pkg.initialState();
+  for (const ply of plies) {
+    const found = pkg.findLegacyMove(state, ply);
+    assert.ok(found.ok);
+    state = pkg.applyMove(state, found.move).state;
+  }
+  assert.deepEqual(data.snapshot, state);
 });
 
 test('a room-code match sends the moves played so far when it ends', async () => {
@@ -165,9 +174,18 @@ test('a match with no moves sends an empty list, not a missing field', async () 
   first.emit('game:resign', { roomId, playerId: first.playerId });
   const data = await endedHook(roomId);
   assert.deepEqual(data.moves, []);
+  assert.deepEqual(data.snapshot, pkg.initialState());
+  assert.equal(data.rulesVersion, pkg.RULES_VERSION);
 });
 
 test('only the game that registered adds a record', () => {
   assert.equal(recordForWebhook('connect4', { moveHistory: [{ column: 1 }], gameData: {} }), undefined);
-  assert.deepEqual(recordForWebhook('checkers', { moveHistory: [{ move: { from: 1, to: 2 } }], gameData: {} }), { moves: [{ move: { from: 1, to: 2 } }] });
+});
+
+test('stored moves that are not a legal game: the moves go out as stored and the snapshot is the room\'s own board', () => {
+  const board = new Array(64).fill(null);
+  const out: any = recordForWebhook('checkers', { moveHistory: [{ move: { from: 1, to: 2 } }], gameData: { board, currentPlayer: 'black', halfmoveClock: 3 } });
+  assert.deepEqual(out.moves, [{ move: { from: 1, to: 2 } }]);
+  assert.deepEqual(out.snapshot, { board, turn: 'black', halfmoveClock: 3 });
+  assert.equal(out.rulesVersion, pkg.RULES_VERSION);
 });

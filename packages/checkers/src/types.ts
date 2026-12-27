@@ -64,3 +64,20 @@ export type MoveResult =
 export type LegacyResult =
   | { ok: true; move: CkMove }
   | { ok: false; reason: 'illegal_move' };
+
+/**
+ * What a finished match is recorded as (the server sends it to the tenant in the `game.ended` webhook, which keeps it).
+ * `moves` are the whole turns played, oldest first, each with its full path and captures, whichever shape they were given in
+ * (the old `{ from, to, captures? }` or the package's own). `snapshot` is the final state. Replaying `moves` from
+ * `initialState()` with `applyMove` gives `snapshot` back; `buildMatchRecord` guarantees it. `rulesVersion` is the
+ * RULES_VERSION of the rules that produced the record.
+ */
+export interface CkMatchRecord {
+  moves: CkMove[];
+  snapshot: CkState;
+  rulesVersion: string;
+}
+
+export type MatchRecordResult =
+  | { ok: true; record: CkMatchRecord }
+  | { ok: false; reason: RejectReason; /** Index in `moves` of the first move that is not legal. */ at: number };

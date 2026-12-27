@@ -47,6 +47,14 @@ Not covered by an automated test here: a live two-client game over real sockets 
 - No license file yet (same as the other packages); the package is not marked private.
 - The Expo app has a hand-copied engine (`lib/games/checkers/CheckersEngine.ts`, marked as kept in sync by hand) that still has the old behaviour (including the circle-jump king deletion). It only affects local prediction, since the server decides, but it should be replaced by this package.
 
+## Added 27 Dec 2026
+
+- Owner decision D7 confirmed (27 Dec 2026): the draw after 80 plies with no capture and no man move stays as it is. (CLAUDE.md's decision table still says "not confirmed"; it was not edited.)
+- Independent check by a second session: a separate move generator written from the README rules only agreed with `legalMoves` on all 20,513 positions of 300 seeded random games; forced capture, piece counts and refusing forged capture lists all held. The reference engine's sha256 matches the last committed version of the deleted original in git history.
+- `buildMatchRecord(moves)` (`src/record.ts`): replays whole turns from the opening, in the package shape or the old `{ from, to, captures? }` shape (or mixed), and returns `{ ok: true, record: { moves, snapshot, rulesVersion } }` or `{ ok: false, reason, at }`. `test/match-record.test.ts`: 7 tests including 300 random games checked against the original engine; five mutations each fail tests.
+- Server: the `game.ended` webhook keeps `moves` exactly as before and adds `snapshot` and `rulesVersion`. Origin and abort wired like tictactoe and connect4 (`test/checkers-abort.test.ts`).
+- Still not done: `npm install` inside `packages/checkers` (no local `node_modules`, so `pnpm build`/`prepublishOnly` cannot run yet), the tsup build, publish, licence, app and bots integration of the published package.
+
 ## Next steps
 
 1. Run `pnpm install && pnpm build` where network exists, and `npm pack --dry-run` (expect only dist, vectors, README.md, package.json).

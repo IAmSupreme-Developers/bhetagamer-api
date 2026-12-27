@@ -6,9 +6,10 @@ import { GroupMatchmaker } from '@/lib/game-engine-multi/GroupMatchmakerV2';
 import { buildMatchPayload, groupsFromPlayers } from '../shared/multi/group-utils';
 import { createGameRoom } from '../shared/multi/room-factory';
 import { getMatchConfig } from '../shared/game-configs';
-import type { MatchGroup } from '@/lib/gaas/types';
-import { initialState, RULES_VERSION } from '@beta-gamer/checkers';
-import type { Cell, Player as CheckersPlayer } from '@beta-gamer/checkers';
+import type { MatchGroup, MatchStartInfo } from '@/lib/gaas/types';
+import { registerAbortHook } from '../shared/abort';
+import { initialState, buildMatchRecord, RULES_VERSION } from '@beta-gamer/checkers';
+import type { Cell, LegacyMove, Player as CheckersPlayer } from '@beta-gamer/checkers';
 import { playMove, validMovesFor } from './move';
 import { startAfkTimer, clearAfkTimer } from '../shared/multi/afk-timers';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
@@ -40,8 +41,17 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
   const ns = io.of('/checkers');
   attachSessionAuth(ns); // reject handshake before any game:* event can fire
 
-  // What the tenant is sent when a match ends: every move as recorded, oldest first.
-  registerWebhookRecord(GAME, (room) => ({ moves: room.moveHistory.map((m) => ({ ...(m as object) })) }));
+  // What the tenant is sent when a match ends: every move as recorded, oldest first (`moves` keeps the shape it has always had,
+  // `{ move, playerId }` entries), plus the final state and the rules version, built by the rules package by replaying those
+  // moves so the two always agree. If the stored moves are somehow not a legal game, fall back to what the room holds.
+  registerWebhookRecord(GAME, (room) => {
+    const moves = room.moveHistory.map((m) => ({ ...(m as object) }));
+    const built = buildMatchRecord(room.moveHistory.map((m) => (m as { move: LegacyMove }).move));
+    if (built.ok) return { moves, snapshot: built.record.snapshot, rulesVersion: built.record.rulesVersion };
+    console.error(`[${GAME}] stored moves are not a legal game (${built.reason} at move ${built.at}); sending the room's own board`);
+    const gd = room.gameData as unknown as CheckersGameData;
+    return { moves, snapshot: { board: gd.board, turn: gd.currentPlayer, halfmoveClock: gd.halfmoveClock ?? 0 }, rulesVersion: RULES_VERSION };
+  });
 
   const emitGameOver = (roomId: string, winner: string | undefined, reason: string) => {
     clearAfkTimer(roomId);
@@ -61,6 +71,16 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
     ns.to(roomId).emit('game:over', { winner, reason: 'disconnect' });
   });
 
+  // The tenant stopped this match (POST /v1/rooms/:roomId/abort). No winner. The players are told with `game:over`, which
+  // carries `reason: 'cancelled'` plus the tenant's own text as `abortReason`; the tenant's `game.ended` webhook carries
+  // the same text in result.finalState.
+  registerAbortHook(GAME, (roomId, { reason }) => {
+    clearAfkTimer(roomId);
+    gameStateManager.endGame(roomId, undefined);
+    ns.to(roomId).emit('game:over', { winner: undefined, reason: 'cancelled', abortReason: reason });
+    safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
+  });
+
   const onAfkForfeit = (roomId: string, loserId: string) => {
     const r = gameStateManager.getRoom(roomId);
     const winner = r?.players.find(p => p.id !== loserId);
@@ -76,6 +96,7 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
     afkTimeoutEnabled: boolean,
     groups?: string[][],
     matchGroups?: MatchGroup[],
+    matchInfo?: MatchStartInfo,
   ) => {
     const resolvedGroups = groups ?? groupsFromPlayers([player, p2]);
     const start = initialState();
@@ -96,6 +117,7 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
       initialGameData,
       afk: afkTimeoutEnabled ? { event: 'checkers:afk_warning', enabled: true, onForfeit: onAfkForfeit, config: AFK_CFG } : undefined,
       matchGroups,
+      matchInfo,
     });
 
     const base = { roomId: room.id, players: publicPlayers(room.players), board: initialGameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled, afkTimeoutSeconds: 90, rulesVersion: RULES_VERSION };
@@ -105,14 +127,14 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
 
   // ── Matchmaker ───────────────────────────────────────────────────────────
   const matchmaker = new GroupMatchmaker(
-    (_game: string, matchGroups: MatchGroup[], _config: any) => {
+    (_game: string, matchGroups: MatchGroup[], _config: any, info?: MatchStartInfo) => {
       const { players, sockets, groups } = buildMatchPayload(matchGroups, ns);
       const [player1, player2] = players;
       const [p1Socket, p2Socket] = sockets;
       if (!player1 || !player2 || !p1Socket) return;
 
       const sessionId = matchGroups[0]?.players[0]?.sessionId ?? matchGroups[1]?.players[0]?.sessionId;
-      startRoom(p1Socket, player1, player2, p2Socket, sessionId, true, groups, matchGroups);
+      startRoom(p1Socket, player1, player2, p2Socket, sessionId, true, groups, matchGroups, info);
     },
     ns,
   );
@@ -150,7 +172,7 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
     const pool = matchmaker.getPool(GAME, tenantId, config);
     const groups = pool.filter((g) => groupIds.includes(g.id));
     if (groups.length < config.minGroups) { callback(null); return; }
-    matchmaker.startMatch(GAME, tenantId, groups, config);
+    matchmaker.startMatch(GAME, tenantId, groups, config, { origin: 'hosted_rest' });
     callback({ groupCount: groups.length });
   });
 
@@ -370,6 +392,13 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
      * function for anything else either, so this needs its own copy
      * the same way fight-arena's does).
      */
+    /**
+     * ⚠️ USE AT YOUR OWN RISK. Supported, not deprecated, but these two events trust the client. The ids in `playerIds` are
+     * NOT compared with the caller, so any connected player can name any other connected, free player into a match. Players
+     * already in a room, the public queue or a hosted group are refused (see GroupMatchmaker.busyReason). With a live backend,
+     * prefer the REST routes: the API key proves who is asking. A match started this way says so in its `match.started`
+     * webhook (`origin: 'hosted_socket'`, `initiatedBy`), and the tenant can stop it with POST /v1/rooms/:roomId/abort.
+     */
     socket.on('hosted:submit_group', (data: { playerIds: string[] }) => {
       const session = requireSession(socket);
       const config = session?.matchConfig ?? getMatchConfig(GAME);
@@ -416,7 +445,10 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
         socket.emit('error', { message: 'Not enough groups to start match', code: 'NOT_ENOUGH_GROUPS' });
         return;
       }
-      matchmaker.startMatch(GAME, tenantId, groups, config);
+      matchmaker.startMatch(GAME, tenantId, groups, config, {
+        origin: 'hosted_socket',
+        ...(session?.playerId ? { initiatedBy: { playerId: session.playerId, sessionId: session.sessionId } } : {}),
+      });
       socket.emit('hosted:match_started', { groupCount: groups.length });
     });
 
