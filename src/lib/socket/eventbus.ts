@@ -87,7 +87,7 @@ export interface HostedAddPlayerPayload {
   config:    MatchConfig;
   ticketId:  string;
   playerId:  string;
-  callback:  (result: 'ok' | 'ticket_not_found' | 'not_connected' | 'full') => void;
+  callback:  (result: 'ok' | 'ticket_not_found' | 'not_connected' | 'busy' | 'full') => void;
 }
 
 /**

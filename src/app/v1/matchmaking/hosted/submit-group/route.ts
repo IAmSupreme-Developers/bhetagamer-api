@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Game server did not respond — is this game currently running?' }, { status: 503 });
     }
     if (result === null) {
-      return NextResponse.json({ error: 'Not enough of the given playerIds are currently connected' }, { status: 409 });
+      return NextResponse.json({ error: 'Not enough of the given playerIds are connected and free (not already in a match, queue or group)' }, { status: 409 });
     }
 
     return NextResponse.json(result);

@@ -302,11 +302,19 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
 
     // ── Hosted flow ────────────────────────────────────────────────────────
     /**
-     * 🏢 hosted:submit_group / hosted:start_match — mirrored directly
-     * from checkers' own inline copy. tictactoe's "hosted" flow above
-     * (hosted:create) is the same older roomCode-sharing mechanism
-     * checkers had — a different, pre-existing pattern, unrelated to
-     * GroupMatchmaker's tenant-isolated hosted pool.
+     * 🏢 hosted:submit_group / hosted:start_match — the SOCKET way to build a hosted match, for tenants that have no
+     * live backend of their own (the REST routes under /v1/matchmaking/hosted/* need an API key held by a server).
+     *
+     * ⚠️ USE AT YOUR OWN RISK. Supported, not deprecated, but these two events trust the client. Checked by running
+     * them against this game (a third player with their own valid token, naming two other players):
+     *   - The ids in `playerIds` are NOT compared with the caller. Any connected player can name any other connected
+     *     player, so a player can put others into a match they did not ask for, even players who are idle.
+     *   - The only test is "is this id connected". It is NOT asked whether the player is already in a `playing`
+     *     room, so a player can end up in two rooms at once (the first room keeps running).
+     *   - A player who dropped and reconnected can be named before they send `game:reconnect`, which starts a new
+     *     room instead of returning them to their old one. While their socket is down they are safe.
+     * With a live backend, prefer the REST routes: the API key proves who is asking. The same "not already busy" gap
+     * exists there too, so a tenant backend must not submit a player who is in a match.
      */
     socket.on('hosted:submit_group', (data: { playerIds: string[] }) => {
       const session = requireSession(socket);

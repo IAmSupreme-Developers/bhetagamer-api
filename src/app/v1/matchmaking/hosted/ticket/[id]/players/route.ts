@@ -46,7 +46,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
 
     const TIMEOUT_MS = 3_000;
-    const result = await new Promise<'ok' | 'ticket_not_found' | 'not_connected' | 'full' | 'timeout'>((resolve) => {
+    const result = await new Promise<'ok' | 'ticket_not_found' | 'not_connected' | 'busy' | 'full' | 'timeout'>((resolve) => {
       const timer = setTimeout(() => resolve('timeout'), TIMEOUT_MS);
       const payload: HostedAddPlayerPayload = {
         game, tenantId: ctx.tenant.id, config, ticketId, playerId,
@@ -61,8 +61,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (result === 'ticket_not_found') {
       return NextResponse.json({ error: 'Ticket not found, or no longer forming' }, { status: 404 });
     }
-    if (result === 'not_connected' || result === 'full') {
-      return NextResponse.json({ error: result === 'not_connected' ? 'Player is not currently connected' : 'Ticket is already full' }, { status: 409 });
+    if (result === 'not_connected' || result === 'busy' || result === 'full') {
+      const error = result === 'not_connected' ? 'Player is not currently connected'
+        : result === 'busy' ? 'Player is already in a match, the queue or another group'
+        : 'Ticket is already full';
+      return NextResponse.json({ error }, { status: 409 });
     }
     return NextResponse.json({ result });
   });

@@ -2,6 +2,7 @@ import { Namespace } from 'socket.io';
 import { v4 as uuidv4 } from 'uuid';
 import { MatchPlayer, MatchGroup, MatchConfig, GameType } from '../gaas/types';
 import { dispatchWebhook } from '../gaas/events';
+import { gameStateManager } from './GameStateManager';
 
 /**
  * 📄 FILE PURPOSE
@@ -262,20 +263,22 @@ export class GroupMatchmaker {
    * 📤 Returns: 'ok' on success; 'ticket_not_found' if that id doesn't
    *   exist or isn't 'forming' anymore (already promoted, or never
    *   existed); 'not_connected' if the player isn't currently resolvable
-   *   via getConnectedPlayer; 'full' if the ticket's already at
+   *   via getConnection; 'busy' if the player is connected but already in a
+   *   room, the queue or another hosted group (see busyReason); 'full' if the ticket's already at
    *   groupMaxSize. A caller can act on the specific reason rather than
    *   a bare boolean.
    */
-  addPlayerToHostedTicket(game: string, tenantId: string, ticketId: string, playerId: string, config: MatchConfig): 'ok' | 'ticket_not_found' | 'not_connected' | 'full' {
+  addPlayerToHostedTicket(game: string, tenantId: string, ticketId: string, playerId: string, config: MatchConfig): 'ok' | 'ticket_not_found' | 'not_connected' | 'busy' | 'full' {
     const key = this.partitionKey(game, tenantId, config, 'hosted');
     const tickets = this.partitions.get(key) ?? [];
     const ticket = tickets.find(t => t.id === ticketId && t.status === 'forming');
     if (!ticket) return 'ticket_not_found';
     if (ticket.players.length >= config.groupMaxSize) return 'full';
 
-    const conn = this.getConnectedPlayer(playerId);
+    if (ticket.players.some(p => p.playerId === playerId)) return 'ok'; // already in it — idempotent, not an error (checked first: being in THIS ticket must not count as busy)
+    const conn = this.getConnection(playerId);
     if (!conn) return 'not_connected';
-    if (ticket.players.some(p => p.playerId === playerId)) return 'ok'; // already in it — idempotent, not an error
+    if (this.busyReason(playerId)) return 'busy';
 
     ticket.players.push({ playerId, socketId: conn.socketId, username: conn.username, rating: 1, sessionId: conn.sessionId });
     return 'ok';
@@ -378,8 +381,44 @@ export class GroupMatchmaker {
     this.connectedPlayers.delete(playerId);
   }
 
-  getConnectedPlayer(playerId: string): { socketId: string; username: string; sessionId?: string } | undefined {
+  /** The raw registry entry: is this player's socket connected right now? Says nothing about whether they are free. */
+  getConnection(playerId: string): { socketId: string; username: string; sessionId?: string } | undefined {
     return this.connectedPlayers.get(playerId);
+  }
+
+  /**
+   * Who a hosted group may be built from: a player who is connected AND free. Every game's hosted code (REST bridge and
+   * socket event alike) resolves its player ids through this one function, so a busy player simply does not resolve,
+   * exactly like one who is not connected. Use getConnection for the raw "is the socket up" answer.
+   */
+  getConnectedPlayer(playerId: string): { socketId: string; username: string; sessionId?: string } | undefined {
+    const conn = this.connectedPlayers.get(playerId);
+    if (!conn || this.busyReason(playerId)) return undefined;
+    return conn;
+  }
+
+  /**
+   * Why a connected player cannot be put into a hosted group right now, or null when they are free.
+   *   in_room   a room of any game that is not finished holds their seat (waiting, playing, or paused for a dropped
+   *             socket, so the reconnect window counts: they must be able to get their seat back first)
+   *   in_queue  they are in the public queue (joinQueue), including a countdown that has locked them in
+   *   in_group  a hosted ticket (forming or pooled) already holds them on THIS connection. An entry left by an older
+   *             socket does not count: a player who dropped and came back is not stuck behind a stale entry.
+   * Scans (rooms, tickets): cheap at today's sizes; index it if rooms ever number in the tens of thousands.
+   */
+  busyReason(playerId: string): 'in_room' | 'in_queue' | 'in_group' | null {
+    for (const room of gameStateManager.getActiveRooms()) {
+      if (room.state !== 'finished' && room.players.some(p => p.id === playerId)) return 'in_room';
+    }
+    if (this.playerToPartition.has(playerId)) return 'in_queue';
+    const socketId = this.connectedPlayers.get(playerId)?.socketId;
+    for (const tickets of this.partitions.values()) {
+      for (const t of tickets) {
+        if (t.matchmakingType !== 'hosted' || (t.status !== 'forming' && t.status !== 'pooled')) continue;
+        if (t.players.some(p => p.playerId === playerId && p.socketId === socketId)) return 'in_group';
+      }
+    }
+    return null;
   }
 
   /**
