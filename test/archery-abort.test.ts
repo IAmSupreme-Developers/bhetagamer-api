@@ -360,6 +360,11 @@ test('record: game.ended carries every action in order, the setup, and a final s
   assert.equal(data.rulesVersion, pkg.RULES_VERSION);
   assert.equal(data.snapshot.winner, live.O.playerId);
   assert.equal(data.snapshot.endReason, 'forfeit');
+  // the room itself holds the finished match too (what a reconnecting client or the fallback record would read)
+  const { gameStateManager } = await import('../src/lib/game-engine-multi/GameStateManager');
+  const held = (gameStateManager.getRoom(live.roomId)?.gameData as any)?.match;
+  assert.equal(held?.phase, 'resolved');
+  assert.equal(held?.winner, live.O.playerId);
   for (const h of data.snapshot.history) assert.deepEqual(h.result.path, [], 'flight paths are not sent');
   const again = pkg.buildMatchRecord(data.setup, data.moves);
   assert.ok(again.ok, again.reason);

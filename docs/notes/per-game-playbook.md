@@ -22,7 +22,8 @@ this file is the checklist.
 | checkers | yes (not published) | yes | yes | yes | after publish (multi-jump input) | done (needs publish to install) | yes |
 | ludo | yes (private, not published) | yes | yes | yes | after publish | nothing to swap (bot has no rules) | yes (2 players) |
 | chkobe | yes (not published) | yes | yes | yes | after publish | done (needs publish to install) | yes (1v1) |
-| chess, archery, pool, fight-arena, football | not started | | | | | | |
+| archery | yes (published 0.1.0) | yes | yes (1v1 only) | yes | new shot model written, not run on a phone | done and installed | yes (1v1) |
+| chess, pool, fight-arena, football | not started | | | | | | |
 
 ## Step 0. Read-only review of the game and its package (always, before building)
 

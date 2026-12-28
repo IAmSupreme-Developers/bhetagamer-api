@@ -180,7 +180,7 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
       sessionId,
       initialGameData: { match, sessionId, afkTimeoutEnabled, setup: setupOf(match), actions: [] },
       matchGroups,
-      
+      matchInfo,
     });
 
     ns.to(room.id).emit('game:started', {

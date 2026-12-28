@@ -86,6 +86,10 @@ X (10), 10 (10), 9 (9), 8 (8), 7 (7), 6 (6), 5 (5), 4 (4), 3 (3), 2 (2), 1 (1). 
 
 Overrides are clamped, unknown keys and bad values are ignored (`resolveArcheryRules`).
 
+## Match record
+
+`buildMatchRecord(setup, moves)` replays a finished match from how it began and returns `{ ok: true, record: { setup, moves, snapshot, rulesVersion } }` or `{ ok: false, reason, at }` (`at` is the index of the first action that is not legal). `setup` is `{ players, seed, nowMs, config? }`. Each move is one of `{ type: 'ready', playerId, nowMs }`, `{ type: 'shot', playerId, nowMs, secretSeed, input }`, `{ type: 'timeout', kind: 'ready' | 'shot', nowMs }` or `{ type: 'leave', playerId }`, with the server's own clock reading and the secret seed it picked for each shot. The snapshot is the final state without the flight paths (`compactState`), so it stays small; replaying the moves rebuilds the paths.
+
 ## Rejections
 
 Every action returns `{ ok: true, state, events }` or `{ ok: false, reason }`. Reasons: `game_over`, `not_your_turn`, `wrong_phase`, `too_early`, `bad_input`, `bad_equipment`, `draw_too_low`. A rejected action never changes the state. States are plain JSON (`toWire` / `fromWire`) and are never mutated.
