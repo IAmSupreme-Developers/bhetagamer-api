@@ -18,6 +18,7 @@ import { registerAbortHook } from '../shared/abort';
 import { ChkobeEngine, ChkobeGameState, Suit } from './ChkobeEngine';
 import { CHKOBE_RULES } from './rules';
 import { playStep } from './play-step';
+import { autoCardId, autoSuit, resolveChkobeAfk } from './afk';
 import { logAction, matchRecordOf, setupOf } from './record';
 import type { MatchLog } from './record';
 import { RULES_VERSION } from '@beta-gamer/chkobe';
@@ -29,6 +30,19 @@ const AFK_MS = 120_000;
 const AFK_WARN_MS = 90_000;
 const DEFAULT_ELO = 1200;
 
+/** The AFK limits for a room: the first connected player's session that carries a value wins, the same rule the other games use. */
+function resolveRoomChkobeAfk(sockets: (Socket | null | undefined)[]) {
+  let gameRules: unknown;
+  let shared: { timeoutMs?: unknown; warnMs?: unknown } | undefined;
+  for (const s of sockets) {
+    if (!s) continue;
+    const session = requireSession(s);
+    if (gameRules === undefined && session?.gameRules) gameRules = session.gameRules;
+    if (!shared && session?.afkConfig) shared = session.afkConfig;
+  }
+  return resolveChkobeAfk(gameRules, shared, { timeoutSeconds: AFK_MS / 1000, warnSeconds: (AFK_MS - AFK_WARN_MS) / 1000 });
+}
+
 interface ChkobeGameData extends BaseGameData, MatchLog {
   engine: ChkobeEngine;
   gameState: ChkobeGameState;
@@ -36,6 +50,13 @@ interface ChkobeGameData extends BaseGameData, MatchLog {
   afkTimeoutEnabled: boolean;
   // track who played second-to-last card without declaring check
   pendingCheckPenalty: string | null;
+  /** This match's AFK limits (seconds; the warning comes with `afkWarnSeconds` left). Rooms saved before this existed use the fixed 120 s / 30 s. */
+  afkTimeoutSeconds?: number;
+  afkWarnSeconds?: number;
+  /** Automatic plays the server may make for a player who sits out the AFK timeout, in a row, before they are removed (0 = none). */
+  maxAutoMoves?: number;
+  /** Automatic plays made for each player in a row; a play of their own resets it. */
+  autoMoves?: Record<string, number>;
   /** Resolved once per room by resolveBotBias — see ludo/socket-handlers.ts's identical field for why it's persisted here rather than re-derived from sockets. */
   botBias: BotBiasMap;
 }
@@ -127,9 +148,33 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
   });
 
+  const afkCfg = (gd: ChkobeGameData) => gd.afkTimeoutSeconds
+    ? { timeoutMs: gd.afkTimeoutSeconds * 1000, warnMs: (gd.afkTimeoutSeconds - (gd.afkWarnSeconds ?? 30)) * 1000 }
+    : { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS };
+
+  /**
+   * What the server plays for a player who sat out the AFK timeout while the match allows automatic plays: the first card the table accepts
+   * (in id order), else a draw, both through exactly the same paths a player's own `chkobe:play` / `chkobe:draw` take. Returns false when it
+   * could do neither, so the player is removed as they always were.
+   */
+  const autoAct = (roomId: string, playerId: string): boolean => {
+    const room = gameStateManager.getRoom(roomId);
+    const gd = room?.gameData as ChkobeGameData | undefined;
+    if (!room || !gd) return false;
+    const me = gd.engine.getState().players.find((p) => p.id === playerId);
+    if (!me) return false;
+    const cardId = autoCardId(me.hand, (id) => gd.engine.validatePlay(playerId, id) === null);
+    if (cardId !== null && doPlay(roomId, playerId, { cardId, declaredSuit: autoSuit(me.hand) as Suit }, { auto: true }).ok) return true;
+    return doDraw(roomId, playerId, { auto: true }).ok;
+  };
+
   const onAfkForfeit = (roomId: string, loserId: string) => {
     const room = gameStateManager.getRoom(roomId);
     if (!room) return;
+
+    // While the match allows automatic plays and this player has not used them all in a row, the server plays for them and the game goes on.
+    const agd = room.gameData as ChkobeGameData;
+    if ((agd.maxAutoMoves ?? 0) > 0 && (agd.autoMoves?.[loserId] ?? 0) < (agd.maxAutoMoves ?? 0) && autoAct(roomId, loserId)) return;
 
     // With only 2 players left, end the game
     const activePlayers = room.players.filter(p => p.id !== loserId);
@@ -160,8 +205,96 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     // move event fired to trigger the usual restart.
     const freshRoom = gameStateManager.getRoom(roomId);
     if (freshRoom && freshRoom.state === 'playing' && gd.afkTimeoutEnabled) {
-      startAfkTimer(roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS });
+      startAfkTimer(roomId, ns, AFK_WARN_EVENT, onAfkForfeit, afkCfg(gd));
     }
+  };
+
+  /**
+   * Play a card for `playerId`: everything the `chkobe:play` handler does after its socket checks (the whole play, in the order that matters:
+   * see play-step.ts), so the AFK timer's automatic play goes through exactly the same path. Error strings are the ones this server has always sent.
+   */
+  const doPlay = (
+    roomId: string, playerId: string, data: { cardId: string; declaredSuit?: Suit; declareCheck?: boolean }, opts: { auto?: boolean } = {},
+  ): { ok: true } | { ok: false; error: string } => {
+    const room = gameStateManager.getRoom(roomId);
+    if (!room || room.state !== 'playing') return { ok: false, error: 'Game not in progress' };
+    const gd = room.gameData as ChkobeGameData;
+
+    // The count of automatic plays is set BEFORE the save playStep makes (updateGameState copies what it is given), and put back if the play is refused.
+    const prevAuto = gd.autoMoves;
+    gd.autoMoves = { ...(prevAuto ?? {}), [playerId]: opts.auto ? (prevAuto?.[playerId] ?? 0) + 1 : 0 };
+    const step = playStep(gameStateManager, roomId, gd, { playerId, ...data });
+    if (!step.ok) { gd.autoMoves = prevAuto; return { ok: false, error: step.error }; }
+    if (step.penaltyCharged) ns.to(roomId).emit('chkobe:check_penalty', { playerId });
+    if (step.checkDeclared) ns.to(roomId).emit('chkobe:check_declared', { playerId });
+
+    const updated = gameStateManager.getRoom(roomId);
+    ns.to(roomId).emit('chkobe:move', {
+      playerId,
+      cardId: data.cardId,
+      publicState: gd.engine.getPublicState(),
+      currentTurn: updated?.currentTurn,
+      ...(opts.auto ? { auto: true } : {}),
+    });
+
+    // Send each player their updated hand privately. Looked up by
+    // player ID, not by parallel array index — gd.gameState.players
+    // (the engine's own array) and room.players can differ in length
+    // once an AFK player has been removed from one but not aligned
+    // 1:1 with the other, which previously sent hands to the wrong
+    // sockets entirely.
+    gd.gameState.players.forEach(p => {
+      const roomPlayer = room.players.find(rp => rp.id === p.id);
+      const s = roomPlayer ? ns.sockets.get(roomPlayer.socketId) : null;
+      s?.emit('chkobe:hand_update', { hand: p.hand });
+    });
+
+    if (gd.gameState.gameOver) {
+      emitGameOver(roomId, gd.gameState.winners[0], 'victory');
+      return { ok: true };
+    }
+
+    clearAfkTimer(roomId);
+    if (gd.afkTimeoutEnabled) {
+      startAfkTimer(roomId, ns, AFK_WARN_EVENT, onAfkForfeit, afkCfg(gd));
+    }
+    return { ok: true };
+  };
+
+  /** Draw for `playerId`: everything the `chkobe:draw` handler does after its socket checks (shared with the AFK timer's automatic action). */
+  const doDraw = (roomId: string, playerId: string, opts: { auto?: boolean } = {}): { ok: true } | { ok: false; error: string } => {
+    const room = gameStateManager.getRoom(roomId);
+    if (!room || room.state !== 'playing') return { ok: false, error: 'Game not in progress' };
+
+    const gd = room.gameData as ChkobeGameData;
+    const pileBefore = gd.engine.getState().discardPile.length;
+    const result = gd.engine.drawCards(playerId);
+    if (typeof result === 'string') return { ok: false, error: result };
+    const afterDraw = gd.engine.getState();
+    logAction(gd, { type: 'draw', playerId, count: result.drawn.length, reshuffled: afterDraw.discardPile.length < pileBefore, deckCount: afterDraw.deck.length });
+
+    gd.gameState = gd.engine.getState();
+    gd.autoMoves = { ...(gd.autoMoves ?? {}), [playerId]: opts.auto ? (gd.autoMoves?.[playerId] ?? 0) + 1 : 0 };
+    gameStateManager.updateGameState(roomId, gd, { type: 'draw', playerId });
+    gameStateManager.setTurn(roomId, gd.gameState.currentTurn); // see chkobe:play for why
+
+    const updated = gameStateManager.getRoom(roomId);
+    ns.to(roomId).emit('chkobe:drew', {
+      playerId,
+      count: result.drawn.length,
+      publicState: gd.engine.getPublicState(),
+      currentTurn: updated?.currentTurn,
+      ...(opts.auto ? { auto: true } : {}),
+    });
+    // Send drawn cards only to the drawing player
+    const me = room.players.find((p) => p.id === playerId);
+    (me ? ns.sockets.get(me.socketId) : null)?.emit('chkobe:hand_update', { hand: gd.gameState.players.find(p => p.id === playerId)?.hand });
+
+    clearAfkTimer(roomId);
+    if (gd.afkTimeoutEnabled) {
+      startAfkTimer(roomId, ns, AFK_WARN_EVENT, onAfkForfeit, afkCfg(gd));
+    }
+    return { ok: true };
   };
 
   const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups, matchGroups, matchInfo }: {
@@ -169,6 +302,8 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
   }) => {
     const resolvedGroups = groups ?? groupsFromPlayers(players);
     const botBias = resolveBotBias(sockets);
+    // The AFK limits of THIS match: the tenant's gameRules / afkConfig, bounded, else the fixed numbers (120 s, warning at 90 s).
+    const afk = resolveRoomChkobeAfk(sockets);
     const engine = new ChkobeEngine(CHKOBE_RULES, players.map(p => p.id), resolvedGroups, botBias);
     const gameState = engine.getState();
 
@@ -179,8 +314,8 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
       groups: resolvedGroups,
       namespace: ns,
       sessionId,
-      initialGameData: { engine, gameState, sessionId, afkTimeoutEnabled, pendingCheckPenalty: null, botBias, setup: setupOf(engine, resolvedGroups), actions: [] },
-      afk: afkTimeoutEnabled ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS } } : undefined,
+      initialGameData: { engine, gameState, sessionId, afkTimeoutEnabled, pendingCheckPenalty: null, botBias, setup: setupOf(engine, resolvedGroups), actions: [], afkTimeoutSeconds: afk.timeoutSeconds, afkWarnSeconds: afk.warnSeconds, maxAutoMoves: afk.maxAutoMoves, autoMoves: {} },
+      afk: afkTimeoutEnabled ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: { timeoutMs: afk.timeoutSeconds * 1000, warnMs: (afk.timeoutSeconds - afk.warnSeconds) * 1000 } } : undefined,
       matchGroups,
       matchInfo,
     });
@@ -195,6 +330,10 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
         turnDirection: CHKOBE_RULES.turnDirection,
         // Additive: lets a client check its @beta-gamer/chkobe against the server's (old apps ignore it).
         rulesVersion: RULES_VERSION,
+        // Additive: this match's AFK limits as the server enforces them.
+        afkTimeoutSeconds: afk.timeoutSeconds,
+        afkWarnSeconds: afk.warnSeconds,
+        maxAutoMoves: afk.maxAutoMoves,
       });
     });
   };
@@ -484,78 +623,18 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     }) => {
       const room = gameStateManager.getRoom(data.roomId);
       if (!room || room.state !== 'playing') { socket.emit('error', { message: 'Game not in progress' }); return; }
-
-      const gd = room.gameData as ChkobeGameData;
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
-      // The whole play, in the order that matters (see play-step.ts): refuse a bad play before charging anything,
-      // charge an owed Check! penalty, play the card, settle Check! for this play, and only then save the room.
-      const step = playStep(gameStateManager, data.roomId, gd, data);
-      if (!step.ok) { socket.emit('error', { message: step.error }); return; }
-      if (step.penaltyCharged) ns.to(data.roomId).emit('chkobe:check_penalty', { playerId: data.playerId });
-      if (step.checkDeclared) ns.to(data.roomId).emit('chkobe:check_declared', { playerId: data.playerId });
-
-      const updated = gameStateManager.getRoom(data.roomId);
-      ns.to(data.roomId).emit('chkobe:move', {
-        playerId: data.playerId,
-        cardId: data.cardId,
-        publicState: gd.engine.getPublicState(),
-        currentTurn: updated?.currentTurn,
-      });
-
-      // Send each player their updated hand privately. Looked up by
-      // player ID, not by parallel array index — gd.gameState.players
-      // (the engine's own array) and room.players can differ in length
-      // once an AFK player has been removed from one but not aligned
-      // 1:1 with the other, which previously sent hands to the wrong
-      // sockets entirely.
-      gd.gameState.players.forEach(p => {
-        const roomPlayer = room.players.find(rp => rp.id === p.id);
-        const s = roomPlayer ? ns.sockets.get(roomPlayer.socketId) : null;
-        s?.emit('chkobe:hand_update', { hand: p.hand });
-      });
-
-      if (gd.gameState.gameOver) {
-        emitGameOver(data.roomId, gd.gameState.winners[0], 'victory');
-        return;
-      }
-
-      clearAfkTimer(data.roomId);
-      if (gd.afkTimeoutEnabled) {
-        startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS });
-      }
+      const played = doPlay(data.roomId, data.playerId, data);
+      if (!played.ok) socket.emit('error', { message: played.error });
     });
 
     // ── Draw card(s) ───────────────────────────────────────────────────────
     socket.on('chkobe:draw', (data: { roomId: string; playerId: string }) => {
       const room = gameStateManager.getRoom(data.roomId);
       if (!room || room.state !== 'playing') { socket.emit('error', { message: 'Game not in progress' }); return; }
-
-      const gd = room.gameData as ChkobeGameData;
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
-      const pileBefore = gd.engine.getState().discardPile.length;
-      const result = gd.engine.drawCards(data.playerId);
-      if (typeof result === 'string') { socket.emit('error', { message: result }); return; }
-      const afterDraw = gd.engine.getState();
-      logAction(gd, { type: 'draw', playerId: data.playerId, count: result.drawn.length, reshuffled: afterDraw.discardPile.length < pileBefore, deckCount: afterDraw.deck.length });
-
-      gd.gameState = gd.engine.getState();
-      gameStateManager.updateGameState(data.roomId, gd, { type: 'draw', playerId: data.playerId });
-      gameStateManager.setTurn(data.roomId, gd.gameState.currentTurn); // see chkobe:play for why
-
-      const updated = gameStateManager.getRoom(data.roomId);
-      ns.to(data.roomId).emit('chkobe:drew', {
-        playerId: data.playerId,
-        count: result.drawn.length,
-        publicState: gd.engine.getPublicState(),
-        currentTurn: updated?.currentTurn,
-      });
-      // Send drawn cards only to the drawing player
-      socket.emit('chkobe:hand_update', { hand: gd.gameState.players.find(p => p.id === data.playerId)?.hand });
-
-      clearAfkTimer(data.roomId);
-      if (gd.afkTimeoutEnabled) {
-        startAfkTimer(data.roomId, ns, AFK_WARN_EVENT, onAfkForfeit, { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS });
-      }
+      const drew = doDraw(data.roomId, data.playerId);
+      if (!drew.ok) socket.emit('error', { message: drew.error });
     });
 
     registerBaseHandlers(socket, ns, GAME, emitGameOver, (_s, room) => {

@@ -11,6 +11,7 @@ import { registerAbortHook } from '../shared/abort';
 import { initialState, buildMatchRecord, RULES_VERSION } from '@beta-gamer/tictactoe';
 import type { Cell, Mark } from '@beta-gamer/tictactoe';
 import { playMove } from './move';
+import { autoCell, resolveTttAfk } from './afk';
 import { startAfkTimer, clearAfkTimer, AfkConfig } from '../shared/multi/afk-timers';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
 import { registerWebhookRecord } from '../shared/session';
@@ -40,7 +41,24 @@ interface TicTacToeGameData extends BaseGameData {
   afkTimeoutEnabled: boolean;
   afkTimeoutSeconds: number;
   afkWarnSeconds: number;
+  /** Automatic moves the server may play for a player who sits out the AFK timeout, in a row, before they forfeit (0 = none). */
+  maxAutoMoves?: number;
+  /** Automatic moves played for each player in a row; a move of their own resets it. */
+  autoMoves?: Record<string, number>;
   sessionId?: string;
+}
+
+/** The AFK limits for a room: the first connected player's session that carries a value wins, the same rule the other games use. */
+function resolveRoomTttAfk(sockets: (Socket | null | undefined)[], defaults: { timeoutSeconds: number; warnSeconds: number }) {
+  let gameRules: unknown;
+  let shared: { timeoutMs?: unknown; warnMs?: unknown } | undefined;
+  for (const s of sockets) {
+    if (!s) continue;
+    const session = requireSession(s);
+    if (gameRules === undefined && session?.gameRules) gameRules = session.gameRules;
+    if (!shared && session?.afkConfig) shared = session.afkConfig;
+  }
+  return resolveTttAfk(gameRules, shared, defaults);
 }
 
 export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
@@ -83,11 +101,14 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
     matchInfo?: MatchStartInfo,
   ) => {
     const start = initialState();
+    // The AFK limits of THIS match: the tenant's gameRules / afkConfig, bounded, else the numbers passed in (the fixed ones, unchanged).
+    const afk = resolveRoomTttAfk([socket, opponentSocket], { timeoutSeconds: afkTimeoutSeconds, warnSeconds: afkWarnSeconds });
+    afkTimeoutSeconds = afk.timeoutSeconds; afkWarnSeconds = afk.warnSeconds;
     const initialGameData: TicTacToeGameData = {
       board: start.board, currentPlayer: start.turn,
       playerMarks: { [player.id]: 'X', [p2.id]: 'O' },
       winner: null, winningLine: null, isDraw: false,
-      afkTimeoutEnabled, afkTimeoutSeconds, afkWarnSeconds, sessionId,
+      afkTimeoutEnabled, afkTimeoutSeconds, afkWarnSeconds, maxAutoMoves: afk.maxAutoMoves, autoMoves: {}, sessionId,
     };
 
     const { room } = createGameRoom({
@@ -105,7 +126,7 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
       matchInfo,
     });
 
-    const base = { roomId: room.id, players: publicPlayers(room.players), board: initialGameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled, afkTimeoutSeconds, afkWarnSeconds, rulesVersion: RULES_VERSION };
+    const base = { roomId: room.id, players: publicPlayers(room.players), board: initialGameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled, afkTimeoutSeconds, afkWarnSeconds, maxAutoMoves: afk.maxAutoMoves, rulesVersion: RULES_VERSION };
     socket.emit('game:started', { ...base, playerId: player.id, mark: 'X' });
     opponentSocket?.emit('game:started', { ...base, playerId: p2.id, mark: 'O' });
   };
@@ -131,10 +152,52 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
     safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
   });
 
+  // The AFK timeout: while the match allows automatic moves (gameData.maxAutoMoves > 0) and this player has not used them all in a row, the
+  // server plays a plain move for them and the game goes on; otherwise they forfeit, as they always did.
   const onAfkForfeit = (roomId: string, loserId: string) => {
     const r = gameStateManager.getRoom(roomId);
+    const gd = r?.gameData as TicTacToeGameData | undefined;
+    if (r && gd && (gd.maxAutoMoves ?? 0) > 0 && (gd.autoMoves?.[loserId] ?? 0) < (gd.maxAutoMoves ?? 0)) {
+      const cell = autoCell(gd.board, r.moveHistory.length);
+      if (cell !== null && makeMove(roomId, loserId, cell, { auto: true }).ok) return;
+    }
     const winner = r?.players.find(p => p.id !== loserId);
     emitGameOver(roomId, winner?.id, 'afk_timeout');
+  };
+
+  /**
+   * Play one move for `playerId`: everything the `game:move` handler does after its socket checks, so the AFK timer's automatic move goes
+   * through exactly the same path. Error strings are the ones this server has always sent.
+   */
+  const makeMove = (roomId: string, playerId: string, position: number, opts: { auto?: boolean } = {}): { ok: true } | { ok: false; error: string } => {
+    const room = gameStateManager.getRoom(roomId);
+    if (!room) return { ok: false, error: 'Room not found' };
+    if (room.state !== 'playing') return { ok: false, error: 'Game is not in progress' };
+    const player = room.players[room.currentTurn];
+    if (player.id !== playerId) return { ok: false, error: 'Not your turn' };
+
+    const gameData = room.gameData as TicTacToeGameData;
+    const result = playMove(gameData.board, gameData.currentPlayer, position);
+    if (!result) return { ok: false, error: 'Invalid move' };
+
+    // Everything set on the data BEFORE the save: updateGameState copies what it is given.
+    const autoMoves = { ...(gameData.autoMoves ?? {}), [playerId]: opts.auto ? (gameData.autoMoves?.[playerId] ?? 0) + 1 : 0 };
+    const newGameData: TicTacToeGameData = { ...gameData, board: result.board, currentPlayer: result.currentPlayer, winner: result.winner, winningLine: result.winningLine, isDraw: result.isDraw, autoMoves };
+    gameStateManager.updateGameState(roomId, newGameData, { position, mark: gameData.playerMarks[playerId], playerId });
+    gameStateManager.switchTurn(roomId);
+
+    const updated = gameStateManager.getRoom(roomId);
+    ns.to(roomId).emit('game:move:made', { position, mark: gameData.playerMarks[playerId], board: newGameData.board, currentTurn: updated?.currentTurn ?? room.currentTurn, moveHistory: updated?.moveHistory ?? room.moveHistory, ...(opts.auto ? { auto: true } : {}) });
+    ns.to(roomId).emit('tictactoe:afk_warning_cleared');
+
+    if (result.winner || result.isDraw) {
+      const winner = result.winner ? Object.keys(gameData.playerMarks).find(pid => gameData.playerMarks[pid] === result.winner) : undefined;
+      emitGameOver(roomId, winner, result.winner ? 'victory' : 'draw', { winningLine: result.winningLine });
+      return { ok: true };
+    }
+
+    startAfkTimer(roomId, ns, 'tictactoe:afk_warning', onAfkForfeit, afkCfg(newGameData));
+    return { ok: true };
   };
 
   // ── Matchmaker ───────────────────────────────────────────────────────────
@@ -377,25 +440,8 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
       if (player.id !== data.playerId) { socket.emit('error', { message: 'Not your turn' }); return; }
 
-      const gameData = room.gameData as TicTacToeGameData;
-      const result = playMove(gameData.board, gameData.currentPlayer, data.position);
-      if (!result) { socket.emit('error', { message: 'Invalid move' }); return; }
-
-      const newGameData: TicTacToeGameData = { ...gameData, board: result.board, currentPlayer: result.currentPlayer, winner: result.winner, winningLine: result.winningLine, isDraw: result.isDraw };
-      gameStateManager.updateGameState(data.roomId, newGameData, { position: data.position, mark: gameData.playerMarks[data.playerId], playerId: data.playerId });
-      gameStateManager.switchTurn(data.roomId);
-
-      const updated = gameStateManager.getRoom(data.roomId);
-      ns.to(data.roomId).emit('game:move:made', { position: data.position, mark: gameData.playerMarks[data.playerId], board: newGameData.board, currentTurn: updated?.currentTurn ?? room.currentTurn, moveHistory: updated?.moveHistory ?? room.moveHistory });
-      ns.to(data.roomId).emit('tictactoe:afk_warning_cleared');
-
-      if (result.winner || result.isDraw) {
-        const winner = result.winner ? Object.keys(gameData.playerMarks).find(pid => gameData.playerMarks[pid] === result.winner) : undefined;
-        emitGameOver(data.roomId, winner, result.winner ? 'victory' : 'draw', { winningLine: result.winningLine });
-        return;
-      }
-
-      startAfkTimer(data.roomId, ns, 'tictactoe:afk_warning', onAfkForfeit, afkCfg(newGameData));
+      const played = makeMove(data.roomId, data.playerId, data.position);
+      if (!played.ok) socket.emit('error', { message: played.error });
     });
 
     registerBaseHandlers(socket, ns, GAME, emitGameOver, (_s, room) => {

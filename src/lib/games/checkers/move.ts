@@ -11,6 +11,21 @@
 import { applyMove, findLegacyMove, isCkState, legalMoves, status, toLegacyMove, LEGACY_REASON_TEXT } from '@beta-gamer/checkers';
 import type { Cell, CkMove, CkState, LegacyMove, Player } from '@beta-gamer/checkers';
 
+/**
+ * The move played for a player who ran out the AFK timeout when the match allows automatic moves: one of the legal moves (so a forced
+ * capture is still forced), chosen from `ply` alone (the number of moves made so far) after putting them in a fixed order, so it is the same
+ * every time for the same game. A plain move on purpose: it keeps the game going, it does not play for the player. Returns the move in the old
+ * `{ from, to, captures? }` shape, or null when there is none (or the stored board is corrupt).
+ */
+export function autoMove(board: Cell[], currentPlayer: Player, halfmoveClock: number | undefined, ply: number): LegacyMove | null {
+  const state = stateOf(board, currentPlayer, halfmoveClock);
+  if (!state) return null;
+  const moves = legalMoves(state).map(toLegacyMove);
+  if (moves.length === 0) return null;
+  moves.sort((a, b) => a.from - b.from || a.to - b.to || (a.captures?.length ?? 0) - (b.captures?.length ?? 0));
+  return moves[(Math.imul((ply | 0) + 1, 2654435761) >>> 0) % moves.length]!;
+}
+
 export interface CheckersMoveOutcome {
   board: Cell[];
   currentPlayer: Player;

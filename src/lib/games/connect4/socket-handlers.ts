@@ -13,6 +13,7 @@ import { registerAbortHook } from '../shared/abort';
 import { initialState, buildMatchRecord, DEFAULT_ROWS, DEFAULT_COLS, DEFAULT_WIN_LENGTH, RULES_VERSION } from '@beta-gamer/connect4';
 import type { Cell, Disc } from '@beta-gamer/connect4';
 import { playMove } from './move';
+import { autoColumn, resolveC4Afk } from './afk';
 import { startAfkTimer, clearAfkTimer, AfkConfig } from '../shared/multi/afk-timers';
 import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
 import { publicPlayers } from '../shared/multi/seat-guards';
@@ -23,6 +24,19 @@ const GAME = 'connect4' as const;
 const DEFAULT_ELO = 1200;
 const DEFAULT_AFK_TIMEOUT_SEC = 90;
 const DEFAULT_AFK_WARN_SEC = 30;
+
+/** The AFK limits for a room: the first connected player's session that carries a value wins, the same rule the other games use. */
+function resolveRoomC4Afk(sockets: (Socket | null | undefined)[], defaults: { timeoutSeconds: number; warnSeconds: number }) {
+  let gameRules: unknown;
+  let shared: { timeoutMs?: unknown; warnMs?: unknown } | undefined;
+  for (const s of sockets) {
+    if (!s) continue;
+    const session = requireSession(s);
+    if (gameRules === undefined && session?.gameRules) gameRules = session.gameRules;
+    if (!shared && session?.afkConfig) shared = session.afkConfig;
+  }
+  return resolveC4Afk(gameRules, shared, defaults);
+}
 
 // Plain JSON only: the rules live in @beta-gamer/connect4 and work on { board, turn } (see ./move.ts),
 // so no engine instance is stored in room data or needs rebuilding after a Redis rehydrate.
@@ -37,6 +51,10 @@ interface Connect4GameData extends BaseGameData {
   afkTimeoutEnabled: boolean;
   afkTimeoutSeconds: number;
   afkWarnSeconds: number;
+  /** Automatic moves the server may play for a player who sits out the AFK timeout, in a row, before they forfeit (0 = none). */
+  maxAutoMoves?: number;
+  /** Automatic moves played for each player in a row; a move of their own resets it. */
+  autoMoves?: Record<string, number>;
   sessionId?: string;
 }
 
@@ -88,10 +106,52 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
     safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
   });
 
+  // The AFK timeout: while the match allows automatic moves (gameData.maxAutoMoves > 0) and this player has not used them all in a row, the
+  // server plays a plain move for them and the game goes on; otherwise they forfeit, as they always did.
   const onAfkForfeit = (roomId: string, loserId: string) => {
     const r = gameStateManager.getRoom(roomId);
+    const gd = r?.gameData as Connect4GameData | undefined;
+    if (r && gd && (gd.maxAutoMoves ?? 0) > 0 && (gd.autoMoves?.[loserId] ?? 0) < (gd.maxAutoMoves ?? 0)) {
+      const column = autoColumn(gd.board, DEFAULT_COLS, r.moveHistory.length);
+      if (column !== null && makeMove(roomId, loserId, column, { auto: true }).ok) return;
+    }
     const winner = r?.players.find(p => p.id !== loserId);
     emitGameOver(roomId, winner?.id, 'afk_timeout');
+  };
+
+  /**
+   * Play one move for `playerId`: everything the `game:move` handler does after its socket checks, so the AFK timer's automatic move goes
+   * through exactly the same path. Error strings are the ones this server has always sent.
+   */
+  const makeMove = (roomId: string, playerId: string, column: number, opts: { auto?: boolean } = {}): { ok: true } | { ok: false; error: string } => {
+    const room = gameStateManager.getRoom(roomId);
+    if (!room) return { ok: false, error: 'Room not found' };
+    if (room.state !== 'playing') return { ok: false, error: 'Game is not in progress' };
+    const player = room.players[room.currentTurn];
+    if (player.id !== playerId) return { ok: false, error: 'Not your turn' };
+
+    const gameData = room.gameData as Connect4GameData;
+    const result = playMove(gameData.board, gameData.currentPlayer, column);
+    if (!result) return { ok: false, error: 'Invalid move - column full or invalid' };
+    const position = result.position;
+
+    // Everything set on the data BEFORE the save: updateGameState copies what it is given.
+    const autoMoves = { ...(gameData.autoMoves ?? {}), [playerId]: opts.auto ? (gameData.autoMoves?.[playerId] ?? 0) + 1 : 0 };
+    const newGameData: Connect4GameData = { ...gameData, board: result.board, currentPlayer: result.currentPlayer, winner: result.winner, winningCells: result.winningCells, isDraw: result.isDraw, lastMove: position, autoMoves };
+    gameStateManager.updateGameState(roomId, newGameData, { column, position, playerId });
+    gameStateManager.switchTurn(roomId);
+
+    ns.to(roomId).emit('game:move:made', { column, position, board: newGameData.board, currentTurn: room.currentTurn, moveHistory: room.moveHistory, lastMove: position, ...(opts.auto ? { auto: true } : {}) });
+    ns.to(roomId).emit('connect4:afk_warning_cleared');
+
+    if (result.winner || result.isDraw) {
+      const winner = result.winner ? Object.keys(gameData.playerColors).find(pid => gameData.playerColors[pid] === result.winner) : undefined;
+      emitGameOver(roomId, winner, result.winner ? 'Four in a row!' : 'Board full - Draw', { winningCells: result.winningCells });
+      return { ok: true };
+    }
+
+    startAfkTimer(roomId, ns, 'connect4:afk_warning', onAfkForfeit, afkCfg(newGameData));
+    return { ok: true };
   };
 
   // ── startRoom — game-specific init only ──────────────────────────────────
@@ -108,6 +168,9 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
   ) => {
     const [player, p2] = players;
     const start = initialState();
+    // The AFK limits of THIS match: the tenant's gameRules / afkConfig, bounded, else the numbers passed in (the fixed ones, unchanged).
+    const afk = resolveRoomC4Afk(sockets, { timeoutSeconds: afkTimeoutSeconds, warnSeconds: afkWarnSeconds });
+    afkTimeoutSeconds = afk.timeoutSeconds; afkWarnSeconds = afk.warnSeconds;
 
     const initialGameData: Connect4GameData = {
       board: start.board,
@@ -120,6 +183,8 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
       afkTimeoutEnabled,
       afkTimeoutSeconds,
       afkWarnSeconds,
+      maxAutoMoves: afk.maxAutoMoves,
+      autoMoves: {},
     };
 
     const { room } = createGameRoom({
@@ -148,6 +213,7 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
       afkTimeoutEnabled,
       afkTimeoutSeconds,
       afkWarnSeconds,
+      maxAutoMoves: afk.maxAutoMoves,
       // Additive: lets a client check its rules package against the server's (old apps ignore it).
       rulesVersion: RULES_VERSION,
     };
@@ -300,25 +366,8 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
       if (player.id !== data.playerId) { socket.emit('error', { message: 'Not your turn' }); return; }
 
-      const gameData = room.gameData as Connect4GameData;
-      const result = playMove(gameData.board, gameData.currentPlayer, data.column);
-      if (!result) { socket.emit('error', { message: 'Invalid move - column full or invalid' }); return; }
-      const position = result.position;
-
-      const newGameData: Connect4GameData = { ...gameData, board: result.board, currentPlayer: result.currentPlayer, winner: result.winner, winningCells: result.winningCells, isDraw: result.isDraw, lastMove: position };
-      gameStateManager.updateGameState(data.roomId, newGameData, { column: data.column, position, playerId: data.playerId });
-      gameStateManager.switchTurn(data.roomId);
-
-      ns.to(data.roomId).emit('game:move:made', { column: data.column, position, board: newGameData.board, currentTurn: room.currentTurn, moveHistory: room.moveHistory, lastMove: position });
-      ns.to(data.roomId).emit('connect4:afk_warning_cleared');
-
-      if (result.winner || result.isDraw) {
-        const winner = result.winner ? Object.keys(gameData.playerColors).find(pid => gameData.playerColors[pid] === result.winner) : undefined;
-        emitGameOver(data.roomId, winner, result.winner ? 'Four in a row!' : 'Board full - Draw', { winningCells: result.winningCells });
-        return;
-      }
-
-      startAfkTimer(data.roomId, ns, 'connect4:afk_warning', onAfkForfeit, afkCfg(newGameData));
+      const played = makeMove(data.roomId, data.playerId, data.column);
+      if (!played.ok) socket.emit('error', { message: played.error });
     });
 
     /**

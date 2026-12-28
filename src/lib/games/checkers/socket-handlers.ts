@@ -10,8 +10,9 @@ import type { MatchGroup, MatchStartInfo } from '@/lib/gaas/types';
 import { registerAbortHook } from '../shared/abort';
 import { initialState, buildMatchRecord, RULES_VERSION } from '@beta-gamer/checkers';
 import type { Cell, LegacyMove, Player as CheckersPlayer } from '@beta-gamer/checkers';
-import { playMove, validMovesFor } from './move';
+import { autoMove, playMove, validMovesFor } from './move';
 import { startAfkTimer, clearAfkTimer } from '../shared/multi/afk-timers';
+import { resolveCkAfk } from './afk';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
 import { registerWebhookRecord } from '../shared/session';
 import { registerBaseHandlers, ownsSeat } from '../shared/multi/socket-base';
@@ -22,6 +23,19 @@ import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPa
 const GAME = 'checkers' as const;
 const DEFAULT_ELO = 1200;
 const AFK_CFG = { timeoutMs: 90_000, warnMs: 60_000 };
+
+/** The AFK limits for a room: the first connected player's session that carries a value wins, the same rule the other games use. */
+function resolveRoomCkAfk(sockets: (Socket | null | undefined)[]) {
+  let gameRules: unknown;
+  let shared: { timeoutMs?: unknown; warnMs?: unknown } | undefined;
+  for (const s of sockets) {
+    if (!s) continue;
+    const session = requireSession(s);
+    if (gameRules === undefined && session?.gameRules) gameRules = session.gameRules;
+    if (!shared && session?.afkConfig) shared = session.afkConfig;
+  }
+  return resolveCkAfk(gameRules, shared, { timeoutSeconds: AFK_CFG.timeoutMs / 1000, warnSeconds: (AFK_CFG.timeoutMs - AFK_CFG.warnMs) / 1000 });
+}
 
 // Plain JSON only: the rules live in @beta-gamer/checkers and work on { board, turn, halfmoveClock } (see ./move.ts).
 interface CheckersGameData extends BaseGameData {
@@ -34,6 +48,13 @@ interface CheckersGameData extends BaseGameData {
   isDraw: boolean;
   selectedPiece: number | null;
   afkTimeoutEnabled: boolean;
+  /** This match's AFK limits (seconds; the warning comes with `afkWarnSeconds` left). Rooms saved before this existed use the fixed 90 s / 30 s. */
+  afkTimeoutSeconds?: number;
+  afkWarnSeconds?: number;
+  /** Automatic moves the server may play for a player who sits out the AFK timeout, in a row, before they forfeit (0 = none). */
+  maxAutoMoves?: number;
+  /** Automatic moves played for each player in a row; a move of their own resets it. */
+  autoMoves?: Record<string, number>;
   sessionId?: string;
 }
 
@@ -81,10 +102,56 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
     safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
   });
 
+  const afkCfg = (gd: CheckersGameData) => gd.afkTimeoutSeconds
+    ? { timeoutMs: gd.afkTimeoutSeconds * 1000, warnMs: (gd.afkTimeoutSeconds - (gd.afkWarnSeconds ?? 30)) * 1000 }
+    : AFK_CFG;
+
+  // The AFK timeout: while the match allows automatic moves (gameData.maxAutoMoves > 0) and this player has not used them all in a row, the
+  // server plays a plain legal move for them and the game goes on; otherwise they forfeit, as they always did.
   const onAfkForfeit = (roomId: string, loserId: string) => {
     const r = gameStateManager.getRoom(roomId);
+    const gd = r?.gameData as CheckersGameData | undefined;
+    if (r && gd && (gd.maxAutoMoves ?? 0) > 0 && (gd.autoMoves?.[loserId] ?? 0) < (gd.maxAutoMoves ?? 0)) {
+      const move = autoMove(gd.board, gd.currentPlayer, gd.halfmoveClock, r.moveHistory.length);
+      if (move && makeMove(roomId, loserId, move, { auto: true }).ok) return;
+    }
     const winner = r?.players.find(p => p.id !== loserId);
     emitGameOver(roomId, winner?.id, 'afk_timeout');
+  };
+
+  /**
+   * Play one move for `playerId`: everything the `game:move` handler does after its socket checks, so the AFK timer's automatic move goes
+   * through exactly the same path. Error strings are the ones this server has always sent.
+   */
+  const makeMove = (roomId: string, playerId: string, move: unknown, opts: { auto?: boolean } = {}): { ok: true } | { ok: false; error: string } => {
+    const room = gameStateManager.getRoom(roomId);
+    if (!room) return { ok: false, error: 'Room not found' };
+    if (room.state !== 'playing') return { ok: false, error: 'Game is not in progress' };
+    const player = room.players[room.currentTurn];
+    if (player.id !== playerId) return { ok: false, error: 'Not your turn' };
+
+    const gameData = room.gameData as CheckersGameData;
+    const result = playMove(gameData.board, gameData.currentPlayer, gameData.halfmoveClock, move);
+    if (!result) return { ok: false, error: 'Invalid move' };
+
+    // Everything set on the data BEFORE the save: updateGameState copies what it is given.
+    const autoMoves = { ...(gameData.autoMoves ?? {}), [playerId]: opts.auto ? (gameData.autoMoves?.[playerId] ?? 0) + 1 : 0 };
+    const newGameData: CheckersGameData = { ...gameData, board: result.board, currentPlayer: result.currentPlayer, halfmoveClock: result.halfmoveClock, winner: result.winner, isDraw: result.isDraw, selectedPiece: null, autoMoves };
+    // The recorded and broadcast move is the one that was applied (old { from, to, captures? } shape), never the client's own fields.
+    gameStateManager.updateGameState(roomId, newGameData, { move: result.move, playerId });
+    gameStateManager.switchTurn(roomId);
+
+    ns.to(roomId).emit('game:move:made', { move: result.move, board: newGameData.board, currentTurn: room.currentTurn, moveHistory: room.moveHistory, ...(opts.auto ? { auto: true } : {}) });
+    ns.to(roomId).emit('checkers:afk_warning_cleared');
+
+    if (result.winner || result.isDraw) {
+      const winner = result.winner ? Object.keys(gameData.playerColors).find(pid => gameData.playerColors[pid] === result.winner) : undefined;
+      emitGameOver(roomId, winner, result.reason ?? (result.winner ? 'victory' : 'draw'));
+      return { ok: true };
+    }
+
+    startAfkTimer(roomId, ns, 'checkers:afk_warning', onAfkForfeit, afkCfg(newGameData));
+    return { ok: true };
   };
 
   const startRoom = (
@@ -100,11 +167,13 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
   ) => {
     const resolvedGroups = groups ?? groupsFromPlayers([player, p2]);
     const start = initialState();
+    // The AFK limits of THIS match: the tenant's gameRules / afkConfig, bounded, else the fixed numbers (90 s, warning at 60 s).
+    const afk = resolveRoomCkAfk([socket, opponentSocket]);
     const initialGameData: CheckersGameData = {
       board: start.board, currentPlayer: start.turn, halfmoveClock: start.halfmoveClock,
       playerColors: { [player.id]: 'red', [p2.id]: 'black' },
       winner: null, isDraw: false, selectedPiece: null,
-      afkTimeoutEnabled, sessionId,
+      afkTimeoutEnabled, afkTimeoutSeconds: afk.timeoutSeconds, afkWarnSeconds: afk.warnSeconds, maxAutoMoves: afk.maxAutoMoves, autoMoves: {}, sessionId,
     };
 
     const { room } = createGameRoom({
@@ -115,12 +184,12 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
       namespace: ns,
       sessionId,
       initialGameData,
-      afk: afkTimeoutEnabled ? { event: 'checkers:afk_warning', enabled: true, onForfeit: onAfkForfeit, config: AFK_CFG } : undefined,
+      afk: afkTimeoutEnabled ? { event: 'checkers:afk_warning', enabled: true, onForfeit: onAfkForfeit, config: afkCfg(initialGameData) } : undefined,
       matchGroups,
       matchInfo,
     });
 
-    const base = { roomId: room.id, players: publicPlayers(room.players), board: initialGameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled, afkTimeoutSeconds: 90, rulesVersion: RULES_VERSION };
+    const base = { roomId: room.id, players: publicPlayers(room.players), board: initialGameData.board, currentTurn: room.currentTurn, afkTimeoutEnabled, afkTimeoutSeconds: afk.timeoutSeconds, afkWarnSeconds: afk.warnSeconds, maxAutoMoves: afk.maxAutoMoves, rulesVersion: RULES_VERSION };
     socket.emit('game:started', { ...base, playerId: player.id, color: 'red' });
     opponentSocket?.emit('game:started', { ...base, playerId: p2.id, color: 'black' });
   };
@@ -323,25 +392,8 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
       if (player.id !== data.playerId) { socket.emit('error', { message: 'Not your turn' }); return; }
 
-      const gameData = room.gameData as CheckersGameData;
-      const result = playMove(gameData.board, gameData.currentPlayer, gameData.halfmoveClock, data.move);
-      if (!result) { socket.emit('error', { message: 'Invalid move' }); return; }
-
-      const newGameData: CheckersGameData = { ...gameData, board: result.board, currentPlayer: result.currentPlayer, halfmoveClock: result.halfmoveClock, winner: result.winner, isDraw: result.isDraw, selectedPiece: null };
-      // The recorded and broadcast move is the one that was applied (old { from, to, captures? } shape), never the client's own fields.
-      gameStateManager.updateGameState(data.roomId, newGameData, { move: result.move, playerId: data.playerId });
-      gameStateManager.switchTurn(data.roomId);
-
-      ns.to(data.roomId).emit('game:move:made', { move: result.move, board: newGameData.board, currentTurn: room.currentTurn, moveHistory: room.moveHistory });
-      ns.to(data.roomId).emit('checkers:afk_warning_cleared');
-
-      if (result.winner || result.isDraw) {
-        const winner = result.winner ? Object.keys(gameData.playerColors).find(pid => gameData.playerColors[pid] === result.winner) : undefined;
-        emitGameOver(data.roomId, winner, result.reason ?? (result.winner ? 'victory' : 'draw'));
-        return;
-      }
-
-      startAfkTimer(data.roomId, ns, 'checkers:afk_warning', onAfkForfeit, AFK_CFG);
+      const played = makeMove(data.roomId, data.playerId, data.move);
+      if (!played.ok) socket.emit('error', { message: played.error });
     });
 
     socket.on('hosted:create', async (data: { username: string; playerId?: string; sessionId?: string; afkTimeoutEnabled?: boolean }) => {
