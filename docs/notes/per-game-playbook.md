@@ -140,6 +140,10 @@ The bots swap is part of every game and is never skipped or postponed. Write the
 - Append a section for the game to `match-origin-and-abort.md` and tick the table above.
 - Tell the owner what is left for them: publish, restart their servers, commit, phone check.
 
+## Step 2b. Per-game AFK config (the owner's rule: every game independent, nothing shared)
+
+Each game has its OWN `afk.ts` (or package config) that takes the timers and the automatic-move limit from the tenant's `gameRules` (`afk: { warnMs, timeoutMs }`, `maxAutoMoves`), falls back to the session's `afkConfig`, then to the game's old fixed numbers, bounds everything, and sends the effective values in `game:started`. Automatic moves are OFF by default; the AFK timeout then forfeits as before. Pull the move logic out of the socket handler into one function so the automatic move goes through the same path. Done for tictactoe, connect4, checkers, chkobe (28 Dec 2026), chess, archery and ludo. Copy `tictactoe/afk.ts` and `test/tictactoe-afk.test.ts` for a new game.
+
 ## Games with extra machinery (read before building the abort hook)
 
 - **chess**: no package, only `chess.js`; its own reporter in `src/lib/games/chess/session.ts` and `match.started` fired from
