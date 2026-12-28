@@ -63,8 +63,11 @@ gives tenants no way to read it.
 ### R3. State what is and is not authoritative
 
 - Turn-based board games: the server validates every move, so `moves` is the truth.
-- Pool (and anything else where the client reports an outcome): say plainly in the docs that
-  `moves` holds what the client reported and the server validated, not a server re-simulation.
+- Pool: the server simulates every shot itself (it never trusted a client-reported outcome, and the old README said
+  otherwise). `moves` holds the shot INPUTS (`{ type: 'shot', player, power, rotation, cue?, auto? }`, plus `afk`, `resign`,
+  `leave`); `@beta-gamer/pool` `buildMatchRecord` replays them from the rack to the final board, and `verifyMatchRecord`
+  checks a record against its own moves. (Anything else where a client reports an outcome still needs the plain
+  statement; none is left among the finished games.)
 
 ### R4. State how long records are kept
 

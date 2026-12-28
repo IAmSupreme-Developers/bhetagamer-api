@@ -8,7 +8,8 @@ A real-time multiplayer 8-ball pool game built on the beta-gamer GaaS platform.
 
 - PvP matchmaking and bot matches (easy / medium / hard)
 - Full 8-ball rules — group assignment, fouls, ball-in-hand, black ball win/loss
-- AFK timeout (90s shot, 30s outcome) — server-side, independent of client connection
+- AFK timeout — server-side, independent of client connection: 90 s to shoot, warning at 60 s, forfeit at the first timeout. A tenant can change the timeout and the warning and allow a few automatic shots before the forfeit (`gameRules.afk`, `gameRules.maxAutoShots`, see `packages/pool/README.md`)
+- Every shot is simulated by `@beta-gamer/pool` on the server (a client may run the same package to start the shot at once; the server's answer is the one that counts)
 - Reconnect support — refresh mid-game and resume where you left off
 - Game over screen with reason (victory, timeout, disconnect, resignation)
 - Pluggable input controller system via event bus
@@ -22,7 +23,7 @@ A real-time multiplayer 8-ball pool game built on the beta-gamer GaaS platform.
 |---|---|
 | Group assignment on first pot | ✅ |
 | Foul — wrong ball first hit | ✅ |
-| Foul — no ball reaches cushion after first hit | ✅ |
+| Foul — no ball reaches cushion after first hit | ❌ Not implemented (the code for it was switched off in the original; the old README was wrong) |
 | Foul — cue ball potted | ✅ |
 | Foul — opponent's ball potted | ✅ |
 | Ball-in-hand after foul | ✅ |

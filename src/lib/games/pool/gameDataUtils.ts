@@ -1,5 +1,4 @@
-import type { BallState } from '@/app/games/pool/lib/GameWorld';
-import type { PoolGameData, PoolOutcome } from './types';
+import type { BallState, PoolGameData, PoolOutcome } from './types';
 
 /** Returns true if the black ball (index 14) has been pocketed */
 export function isBlackBallPocketed(ballPositions: BallState[]): boolean {
@@ -16,6 +15,7 @@ export function buildGameData(
   winnerId:      string | null,
 ): PoolGameData {
   return {
+    ...existing,
     ballPositions,
     turn:            outcome.turn,
     foul:            outcome.foul,

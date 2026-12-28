@@ -2,13 +2,13 @@
  * Headless pool simulation — no sprites, no canvas, no sounds.
  * Used server-side for bot play.
  */
-import { vec, vecCopy, resolveBallCollision, isInPocket, isValidPlacement, stepBall } from '../../../app/games/pool/lib/physics';
+import { vec, vecCopy, resolveBallCollision, isInPocket, isValidPlacement, stepBall } from '../lib/physics';
 import {
   TurnState, PlayerState,
   newTurnState, newPlayerState,
   recordFirstHit, handlePocket, resolveTurn, TurnOutcome,
-} from '../../../app/games/pool/lib/rules';
-import { BallState } from '../../../app/games/pool/lib/GameWorld';
+} from '../lib/rules';
+export interface BallState { index: number; x: number; y: number; visible: boolean; inHole: boolean; color: string; }
 
 /** One recorded instant — every ball's position, for clients to replay. */
 export interface PoolTrajectoryFrame {

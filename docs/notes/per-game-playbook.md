@@ -24,7 +24,8 @@ this file is the checklist.
 | chkobe | yes (not published) | yes | yes | yes | after publish | done (needs publish to install) | yes (1v1) |
 | archery | yes (published 0.1.0) | yes | yes (1v1 only) | yes | new shot model written, not run on a phone | done and installed | yes (1v1) |
 | chess | yes, thin helper around chess.js (not published) | yes (REST only) | yes | yes | n/a (the app uses chess.js) | nothing to swap | see notes |
-| pool, fight-arena, football | not started | | | | | | |
+| pool | yes (`@beta-gamer/pool` 0.1.0, built, not published) | yes | yes | yes | written (starts the shot at once from the package; needs publish to run) | done (needs publish to install) | see notes |
+| fight-arena, football | not started | | | | | | |
 
 ## Step 0. Read-only review of the game and its package (always, before building)
 

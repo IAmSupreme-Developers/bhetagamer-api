@@ -47,7 +47,7 @@ Two refinements learned from archery (VERIFIED, DECIDED by the owner for archery
 | archery | **done** (`packages/archery` 0.1.0, 26 Dec) | wired: `src/lib/games/archery/actions.ts` and a rewritten `socket-handlers.ts`; `ArcheryEngine.ts` deleted | VERIFIED by tests, see section 4a. Web test client at `src/app/games/archery` (also `/practice`). Not yet run against a live server. |
 | chess | none yet | uses the `chess.js` npm package | Plan: a small helper package around chess.js (section 9). |
 | fight-arena | none yet | realtime engine | Constants and hit geometry only (section 9). |
-| pool | none yet | `HeadlessPool.ts`, plus shared files under `src/app/games/pool/lib` | The biggest one. |
+| pool | **built** (`packages/pool` 0.1.0, 28 Dec 2026, not published): deterministic simulation (own sin/cos/atan2), the original 8-ball rules unchanged, per-match AFK config with optional automatic shots, match record | `src/lib/games/pool/{play,record,config}.ts` and a rewritten `socket-handlers.ts`; `HeadlessPool.ts` deleted (kept in `packages/pool/reference/`) | VERIFIED by tests (`packages/pool/STATUS.md`). The web test client under `src/app/games/pool` still has its own copy of the physics. |
 | football, hexgl, pilot-realtime | **out of scope** (DECIDED) | | |
 
 Web test clients that exist in `src/app/games/`: checkupcards (chkobe), connect4, ludo, pool, tictactoe, archery (CHECK the folder; there is no checkers or chess client in this zip). Each is a Next route with `_lib/` (reducer, socket session, token) and `_components/`.

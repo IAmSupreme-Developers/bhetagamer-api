@@ -8,46 +8,23 @@ import { publicPlayers } from '../shared/multi/seat-guards';
 import { replyReconnectFailed } from '../shared/multi/reconnect';
 import { createGameRoom } from '../shared/multi/room-factory';
 import { getMatchConfig } from '../shared/game-configs';
-import { BallState } from '@/app/games/pool/lib/GameWorld';
-import type { BallColor } from '@/app/games/pool/lib/constants';
-import type { TurnOutcome } from '@/app/games/pool/lib/rules';
-import { isValidPlacement } from '@/app/games/pool/lib/physics';
-import { HeadlessGameWorld, PoolTrajectoryFrame } from './HeadlessPool';
-import { buildGameData, isBlackBallPocketed } from './gameDataUtils';
-import type { PoolGameData, PoolOutcome } from './types';
-import type { MatchGroup, MatchPlayer } from '@/lib/gaas/types';
+import { RULES_VERSION, DEFAULT_CONFIG } from '@beta-gamer/pool';
+import { isBlackBallPocketed } from './gameDataUtils';
+import { playShot, autoShotFor, mayAutoShoot, initialGameData } from './play';
+import type { PlayResult } from './play';
+import { matchRecordOf, endingAction } from './record';
+import { resolveRoomPoolConfig } from './config';
+import type { PoolGameData } from './types';
+import type { MatchGroup, MatchPlayer, MatchStartInfo } from '@/lib/gaas/types';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
+import { registerWebhookRecord } from '../shared/session';
+import { registerAbortHook } from '../shared/abort';
 import socketEventbus from '@/lib/socket/eventbus';
 import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPayload, HostedCreateTicketPayload, HostedAddPlayerPayload, HostedPromoteTicketPayload } from '@/lib/socket/eventbus';
 
 export type { PoolOutcome } from './types';
 
 const GAME = 'pool' as const;
-
-// ─── AFK timeouts ─────────────────────────────────────────────────────────────
-
-const SHOT_TIMEOUT = 90_000; // ms — time to take a shot before forfeit
-const SHOT_WARN_MS = 60_000; // ms — warn at 30s remaining (matches chess's own AFK_WARNING_MS/AFK_TIMEOUT_MS convention)
-const MAX_SHOT_POWER = 75;   // matches Stick.ts / TwoZoneController MAX_POWER — see the pool:shot validation below
-
-// ─── Initial ball layout ──────────────────────────────────────────────────────
-
-const INITIAL_POSITIONS = [
-  {x:1022,y:413},{x:1056,y:393},{x:1090,y:452},{x:1126,y:354},{x:1126,y:433},
-  {x:1162,y:413},{x:1162,y:491},{x:1056,y:433},{x:1090,y:374},{x:1126,y:393},
-  {x:1126,y:472},{x:1162,y:335},{x:1162,y:374},{x:1162,y:452},{x:1090,y:413},
-  {x:413, y:413},
-];
-const INITIAL_COLORS = [
-  'yellow','yellow','yellow','yellow','yellow','yellow','yellow',
-  'red','red','red','red','red','red','red','black','white',
-];
-
-function makeInitialBallPositions(): BallState[] {
-  return INITIAL_POSITIONS.map((p, i) => ({
-    index: i, x: p.x, y: p.y, visible: true, inHole: false, color: INITIAL_COLORS[i],
-  }));
-}
 
 // ─── Main handler ─────────────────────────────────────────────────────────────
 
@@ -73,12 +50,15 @@ export const initializePoolHandlers = (io: SocketIOServer) => {
     if (!room || room.state !== 'playing') return;
     console.log(`[pool:forfeit] roomId=${roomId} loser=${losingPlayerId} reason=${reason}`);
     clearTimers(roomId);
+    // The record says how the match ended: log it BEFORE saving (updateGameState copies what it is given).
+    if (reason === 'afk_timeout') {
+      const gd = room.gameData as PoolGameData;
+      gameStateManager.updateGameState(roomId, { actions: [...(gd.actions ?? []), endingAction(gd, losingPlayerId, 'afk')] });
+    }
     const winner = room.players.find(p => p.id !== losingPlayerId);
     gameStateManager.endGame(roomId, winner?.id);
     ns.to(roomId).emit('game:over', { winner: winner?.id, reason });
     // Report the result to the tenant (katika) so it can settle any stake.
-    // Every other game does this on game over; pool never did, so no result
-    // was ever reported for it.
     safeMarkSessionEnded(roomId, GAME, winner?.id, reason);
   }
 
@@ -90,69 +70,66 @@ export const initializePoolHandlers = (io: SocketIOServer) => {
     ns.to(roomId).emit('game:over', { winner, reason: 'disconnect' });
   });
 
-  // Starts 90s countdown — player must shoot or forfeit. Warns at 30s remaining, same as every other game, instead of
-  // forfeiting with no notice (the only game that did this before this fix).
+  // The tenant stopped this match (POST /v1/rooms/:roomId/abort). No winner. The timers are cleared first, so nothing fires after the
+  // stop; the players are told with `game:over` (`reason: 'cancelled'`, the tenant's text as `abortReason`); the tenant's `game.ended`
+  // webhook carries the same text in result.finalState.
+  registerAbortHook(GAME, (roomId, { reason }) => {
+    clearTimers(roomId);
+    gameStateManager.endGame(roomId, undefined);
+    ns.to(roomId).emit('game:over', { winner: undefined, reason: 'cancelled', abortReason: reason });
+    safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
+  });
+
+  // What the tenant keeps of the match: every action, the setup, the final board and a summary of each shot (see record.ts).
+  registerWebhookRecord(GAME, (room) => matchRecordOf(room.gameData as unknown as PoolGameData));
+
+  // Starts the shot countdown for the player to shoot: warns at the match's warning time, then at its timeout plays an automatic shot
+  // (while the player has automatic shots left, see config.maxAutoShots) or forfeits. Both times come from the match's own config.
   function startShotTimer(roomId: string, playerIdToPlay: string) {
     clearTimers(roomId);
+    const cfg = (gameStateManager.getRoom(roomId)?.gameData as PoolGameData | undefined)?.config ?? DEFAULT_CONFIG;
     shotWarnTimers.set(roomId, setTimeout(() => {
       const room = gameStateManager.getRoom(roomId);
       if (!room || room.state !== 'playing') return;
-      const remaining = Math.round((SHOT_TIMEOUT - SHOT_WARN_MS) / 1000);
-      const expiresAt = Date.now() + (SHOT_TIMEOUT - SHOT_WARN_MS);
+      const left = cfg.afkTimeoutMs - cfg.afkWarnMs;
       warnedRooms.add(roomId);
-      ns.to(roomId).emit('pool:afk_warning', { playerId: playerIdToPlay, secondsRemaining: remaining, expiresAt });
-    }, SHOT_WARN_MS));
-    shotTimers.set(roomId, setTimeout(() => {
-      forfeit(roomId, playerIdToPlay, 'afk_timeout');
-    }, SHOT_TIMEOUT));
+      ns.to(roomId).emit('pool:afk_warning', { playerId: playerIdToPlay, secondsRemaining: Math.round(left / 1000), expiresAt: Date.now() + left });
+    }, cfg.afkWarnMs));
+    shotTimers.set(roomId, setTimeout(() => onShotTimeout(roomId, playerIdToPlay), cfg.afkTimeoutMs));
   }
 
-  // ── Resolve a server-simulated shot and advance the game ────────────────────
-  // Replaces the old resolveOutcome() — that one trusted a client-reported
-  // PoolOutcome; this one is fed straight from HeadlessGameWorld, which just
-  // ran the shot itself. No client message, no timer, nothing to wait for.
-
-  function resolveHeadlessOutcome(
-    roomId:        string,
-    world:         HeadlessGameWorld,
-    engineOutcome: TurnOutcome,
-    trajectory:    PoolTrajectoryFrame[],
-    fromPlayerId:  string,
-  ) {
+  function onShotTimeout(roomId: string, playerId: string) {
     const room = gameStateManager.getRoom(roomId);
     if (!room || room.state !== 'playing') return;
-    const gameData = room.gameData as PoolGameData;
+    const gd = room.gameData as PoolGameData;
+    if (gd.gameOver || gd.playerIds[gd.turn] !== playerId) return; // not this player's shot any more
+    if (mayAutoShoot(gd, playerId)) {
+      const played = playShot(gd, playerId, autoShotFor(gd), { auto: true });
+      if (played.ok) { commitShot(roomId, played, playerId, true); return; }
+    }
+    forfeit(roomId, playerId, 'afk_timeout');
+  }
+
+  // ── Apply a played shot and advance the game ────────────────────────────────
+  // The shot was simulated by @beta-gamer/pool (play.ts): save the room's new data, tell everyone ONCE (the trajectory to replay and
+  // what it meant), then end the game or start the next player's countdown. `auto` marks a shot played for an AFK player.
+
+  function commitShot(roomId: string, played: Extract<PlayResult, { ok: true }>, fromPlayerId: string, auto = false) {
+    const room = gameStateManager.getRoom(roomId);
+    if (!room || room.state !== 'playing') return;
     clearTimers(roomId);
 
-    const ballPositions = world.getBallStates();
-    const nextTurn: 0 | 1 = engineOutcome.switchTurn ? ((gameData.turn === 0 ? 1 : 0) as 0 | 1) : gameData.turn;
-
-    const outcome: PoolOutcome = {
-      ...engineOutcome,
-      ballPositions,
-      turn: nextTurn,
-      // Engine doesn't model ball-in-hand placement yet — standard 8-ball
-      // default (opponent gets ball in hand on any foul). Flag: verify this
-      // matches whatever rule the old client-side outcome actually applied.
-      ballInHand: engineOutcome.foul,
-      playerGroups: [world.players[0].color, world.players[1].color],
-      scores: [world.players[0].matchScore, world.players[1].matchScore],
-    };
-
-    const gameOver = outcome.gameWon;
-    const winnerId = gameOver && outcome.winner !== null ? gameData.playerIds[outcome.winner] : null;
-
-    const newGameData = buildGameData(outcome, gameData, ballPositions, gameOver, winnerId);
+    const { gameData: newGameData, outcome, trajectory, shot } = played;
     gameStateManager.updateGameState(roomId, newGameData);
 
-    // One authoritative message: the recording plus what it means. No
-    // separate pool:shot:outcome round trip, no client ever asked to report.
-    ns.to(roomId).emit('pool:shot:resolved', { trajectory, outcome, fromPlayerId });
+    // One authoritative message: the recording plus what it means. `shot` is the shot as it was played (power cut to the maximum) so a
+    // client that already started the shot on its own screen can compare; `rulesVersion` tells it which rules the server ran.
+    ns.to(roomId).emit('pool:shot:resolved', { trajectory, outcome, fromPlayerId, shot, rulesVersion: RULES_VERSION, ...(auto ? { auto: true } : {}) });
 
     if (newGameData.gameOver) {
       const detail = (() => {
         if (outcome.foul && outcome.gameWon) return 'black ball potted on foul — opponent wins';
-        if (isBlackBallPocketed(ballPositions) && !outcome.foul) return 'black ball potted legally';
+        if (isBlackBallPocketed(newGameData.ballPositions) && !outcome.foul) return 'black ball potted legally';
         if (outcome.gameWon && !outcome.foul) return 'black ball potted';
         return 'game over';
       })();
@@ -169,19 +146,16 @@ export const initializePoolHandlers = (io: SocketIOServer) => {
   // ── Match maker ─────────────────────────────────────────────────────────────
 
   const matchmaker = new GroupMatchmaker(
-    (_game: string, matchGroups: MatchGroup[], _config: any) => {
+    (_game: string, matchGroups: MatchGroup[], _config: any, info?: MatchStartInfo) => {
       const { players, sockets } = buildMatchPayload(matchGroups, ns);
       const [player1, player2] = players;
       const [p1Socket, p2Socket] = sockets;
       if (!player1 || !player2 || !p1Socket || !p2Socket) return;
 
-      const ballPositions = makeInitialBallPositions();
-      const initialGameData: PoolGameData = {
-        ballPositions, turn: 0, foul: false, ballInHand: false,
-        playerGroups: [null, null], scores: [0, 0],
-        gameOver: false, winner: null, playerIds: [player1.id, player2.id],
-        awaitingOutcome: false,
-      };
+      // The AFK limits of THIS match: the tenant's gameRules / afkConfig, bounded, else the numbers pool has always used.
+      const config = resolveRoomPoolConfig([p1Socket, p2Socket]);
+      const startData = initialGameData([player1.id, player2.id], config);
+      const { ballPositions } = startData;
       // 🐛 sessionId was never passed here before — pool rooms had no way
       // to resolve back to a GaaS session at all, so game.ended (and now
       // match.started) could never dispatch for pool. Same derivation
@@ -194,11 +168,14 @@ export const initializePoolHandlers = (io: SocketIOServer) => {
         groups: groupsFromPlayers([player1, player2]),
         namespace: ns,
         sessionId,
-        initialGameData,
+        initialGameData: startData,
         matchGroups,
+        matchInfo: info,
       });
-      p1Socket.emit('game:started', { roomId: room.id, playerId: player1.id, playerIndex: 0, players: publicPlayers(room.players), ballPositions });
-      p2Socket.emit('game:started', { roomId: room.id, playerId: player2.id, playerIndex: 1, players: publicPlayers(room.players), ballPositions });
+      // `rulesVersion`, `config` and `afkTimeoutSeconds` are additions: apps that do not read them are not affected.
+      const base = { roomId: room.id, players: publicPlayers(room.players), ballPositions, rulesVersion: RULES_VERSION, config, afkTimeoutSeconds: Math.round(config.afkTimeoutMs / 1000) };
+      p1Socket.emit('game:started', { ...base, playerId: player1.id, playerIndex: 0 });
+      p2Socket.emit('game:started', { ...base, playerId: player2.id, playerIndex: 1 });
       startShotTimer(room.id, player1.id);
     },
     ns,
@@ -227,7 +204,7 @@ export const initializePoolHandlers = (io: SocketIOServer) => {
     const pool = matchmaker.getPool(GAME, tenantId, config);
     const groups = pool.filter((g) => groupIds.includes(g.id));
     if (groups.length < config.minGroups) { callback(null); return; }
-    matchmaker.startMatch(GAME, tenantId, groups, config);
+    matchmaker.startMatch(GAME, tenantId, groups, config, { origin: 'hosted_rest' });
     callback({ groupCount: groups.length });
   });
 
@@ -316,13 +293,11 @@ export const initializePoolHandlers = (io: SocketIOServer) => {
           socket.join(existingRoom.id);
           const gd          = existingRoom.gameData as PoolGameData;
           const playerIndex = gd.playerIds.indexOf(playerId) as 0 | 1;
-          socket.emit('game:reconnected', { roomId: existingRoom.id, playerId, playerIndex, players: existingRoom.players, gameData: gd });
+          socket.emit('game:reconnected', { roomId: existingRoom.id, playerId, playerIndex, players: existingRoom.players, gameData: gd, rulesVersion: RULES_VERSION });
           ns.to(existingRoom.id).emit('player:reconnected', { playerId });
           return;
         }
       }
-
-      const ballPositions = makeInitialBallPositions();
 
       // PvP queue — use GroupMatchmaker
       const player: MatchPlayer = {
@@ -379,80 +354,14 @@ export const initializePoolHandlers = (io: SocketIOServer) => {
       if (data.playerId !== gd.playerIds[gd.turn]) { socket.emit('error', { message: 'Not your turn' }); return; }
       if (!isAuthorizedPlayer(socket, data.playerId)) { socket.emit('error', { message: 'playerId not recognized for this session' }); return; }
 
-      // 🛡️ power/rotation come straight off the wire and were fed into the
-      // physics unchecked. On a real-money platform that means a modified
-      // client could send NaN/Infinity (poisoning every ball's position)
-      // or an enormous power (the engine moves the cue ball `power` px per
-      // tick and only tests collisions at each tick's end point — far past
-      // one ball diameter it simply passes through other balls). Same
-      // ceiling the reference controllers use (MAX_POWER = 75).
-      if (!Number.isFinite(data.power) || !Number.isFinite(data.rotation) || data.power <= 0) {
-        socket.emit('error', { message: 'Invalid shot' });
-        return;
-      }
-      const shotPower = Math.min(data.power, MAX_SHOT_POWER);
+      // 🛡️ power/rotation come straight off the wire. play.ts rejects NaN/Infinity and power <= 0, cuts power to the maximum
+      // (an enormous power would let the cue ball pass through other balls, which are only tested at each tick's end point), and
+      // accepts a cue ball spot ONLY when the server's own state says this player has ball in hand AND the spot passes the table
+      // check (not on a ball, in a pocket or past the rails). Outside that window a cueBallPos in the payload is ignored.
+      const played = playShot(gd, data.playerId, { power: data.power, rotation: data.rotation, cueBallPos: data.cueBallPos });
+      if (!played.ok) { socket.emit('error', { message: played.error }); return; }
 
-      clearTimers(data.roomId);
-
-      const world = new HeadlessGameWorld(gd.ballPositions);
-      // Carry over mid-match state — constructor always starts fresh player state
-      world.players[0].color      = gd.playerGroups[0] as BallColor | null;
-      world.players[1].color      = gd.playerGroups[1] as BallColor | null;
-      world.players[0].matchScore = gd.scores[0];
-      world.players[1].matchScore = gd.scores[1];
-      world.turn = gd.turn;
-
-      /**
-       * 🐛 Real, pre-existing bug fixed here — confirmed live, and
-       * confirmed to affect BOTH this new route and the original SDK
-       * route identically, since neither client ever sent a placed
-       * position and this handler never accepted one. The cue ball's
-       * server-side position was NEVER updated when a player placed it
-       * during ball-in-hand — world.shoot() always fired from whatever
-       * position was last stored, not where the player actually placed
-       * it, while the client visually showed the ball in the correct
-       * spot. That mismatch is exactly "shot direction doesn't match
-       * where I aimed."
-       *
-       * Trust is deliberately scoped tight, not accepted blindly — this
-       * is a real-money platform. A client-supplied cueBallPos is only
-       * ever applied when the SERVER'S OWN stored state (gd.ballInHand)
-       * already agrees this player should be placing the ball. Outside
-       * that window, any cueBallPos in the payload is silently ignored
-       * — a client can't relocate the cue ball on an ordinary shot just
-       * by including a position. Even inside that window, the position
-       * still has to pass the exact same isValidPlacement check the
-       * client's own UI already enforces (not overlapping another ball,
-       * not in a pocket, not outside the rails) — reused directly from
-       * the client's own pure physics helper, not reimplemented.
-       */
-      if (gd.ballInHand && data.cueBallPos) {
-        const others = world.balls
-          .filter(b => b !== world.white)
-          .map(b => ({ x: b.pos.x, y: b.pos.y, inHole: b.inHole, isWhite: false }));
-        if (isValidPlacement(data.cueBallPos, others)) {
-          // 🐛 Real second bug, found from this exact log — position
-          // alone isn't enough. The white ball just got pocketed (that
-          // IS why ballInHand is true), so gd.ballPositions still has
-          // it stored as visible:false, inHole:true from the moment it
-          // went in. Reconstructing HeadlessGameWorld from that carries
-          // those flags over untouched — moving .pos alone leaves it
-          // still flagged as pocketed, which is exactly "ball no longer
-          // visible" AND plausibly why ball-in-hand kept recurring
-          // (collision/outcome logic still treating it as in a hole).
-          world.white.pos     = { x: data.cueBallPos.x, y: data.cueBallPos.y };
-          world.white.visible = true;
-          world.white.inHole  = false;
-        } else {
-          socket.emit('error', { message: 'Invalid cue ball placement' });
-          return;
-        }
-      }
-
-      world.shoot(shotPower, data.rotation);
-      const { outcome, trajectory } = world.runToCompletionRecorded();
-
-      resolveHeadlessOutcome(data.roomId, world, outcome, trajectory, data.playerId);
+      commitShot(data.roomId, played, data.playerId);
     });
 
 
@@ -474,7 +383,7 @@ export const initializePoolHandlers = (io: SocketIOServer) => {
       socket.join(room.id);
       const gd          = room.gameData as PoolGameData;
       const playerIndex = gd.playerIds.indexOf(data.playerId) as 0 | 1;
-      socket.emit('game:reconnected', { roomId: room.id, playerId: data.playerId, playerIndex, players: publicPlayers(room.players), gameData: gd });
+      socket.emit('game:reconnected', { roomId: room.id, playerId: data.playerId, playerIndex, players: publicPlayers(room.players), gameData: gd, rulesVersion: RULES_VERSION });
       ns.to(room.id).emit('player:reconnected', { playerId: data.playerId });
     });
 
@@ -488,7 +397,11 @@ export const initializePoolHandlers = (io: SocketIOServer) => {
         socket.emit('error', { message: 'Not your seat' });
         return;
       }
+      // A match that is already over cannot be resigned (it would be reported a second time).
+      if (room.state !== 'playing') { socket.emit('error', { message: 'Game is not in progress' }); return; }
       clearTimers(data.roomId);
+      const gd = room.gameData as PoolGameData;
+      gameStateManager.updateGameState(data.roomId, { actions: [...(gd.actions ?? []), endingAction(gd, data.playerId, 'resign')] });
       const winner = room.players.find(p => p.id !== data.playerId);
       gameStateManager.endGame(data.roomId, winner?.id);
       ns.to(data.roomId).emit('game:over', { winner: winner?.id, reason: 'resignation' });

@@ -1,0 +1,13 @@
+export { RULES_VERSION } from './version';
+export { GAME_W, GAME_H, DELTA, BALL_RADIUS, BALL_SIZE, BORDER, HOLE_RADIUS, MAX_SHOT_POWER, MAX_SHOT_TICKS, RACK, POCKETS, CUE_INDEX, BLACK_INDEX } from './constants';
+export type { BallColor } from './constants';
+export type { PoolBall, PoolPlayer, PoolState, PoolConfig, Shot, TrajectoryFrame, PoolEvent, ShotOutcome, Group } from './types';
+export { initialState, status } from './state';
+export { simulateShot, checkShot, canPlaceCue } from './shot';
+export type { SimulateResult, ShotResult, ShotRejection, SimulateOptions } from './shot';
+export { isValidPlacement, isInPocket, isOutsideBorder, dist } from './physics';
+export { DEFAULT_CONFIG, CONFIG_BOUNDS, resolvePoolConfig } from './config';
+export { autoShot, AUTO_SHOT_POWER } from './autoshot';
+export { buildMatchRecord, verifyMatchRecord } from './record';
+export type { PoolAction, PoolMatchSetup, PoolMatchRecord, PoolSnapshot, PoolShotSummary, PoolResult, MatchRecordResult, PoolRecordRejection } from './record';
+export { sin, cos, atan2 } from './mathx';
