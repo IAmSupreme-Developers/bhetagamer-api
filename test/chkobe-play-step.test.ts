@@ -10,6 +10,8 @@ import { ChkobeEngine } from '../src/lib/games/chkobe/ChkobeEngine';
 import type { Card } from '../src/lib/games/chkobe/ChkobeEngine';
 import { CHKOBE_RULES } from '../src/lib/games/chkobe/rules';
 import { playStep } from '../src/lib/games/chkobe/play-step';
+import { matchRecordOf, publicTableOf, setupOf } from '../src/lib/games/chkobe/record';
+import { buildMatchRecord } from '@beta-gamer/chkobe';
 import { mulberry32, withRandom } from '../packages/chkobe/test/helpers';
 
 const c = (rank: string, suit: string): Card => ({ id: `${rank}_${suit}`, rank, suit, isJoker: false }) as Card;
@@ -149,4 +151,69 @@ test('validatePlay gives exactly the answer playCard gives, on 60 random games i
       if (actual !== null && rand() < 0.5) engine.drawCards(st.players[st.currentTurn]!.id); // keep the game moving
     }
   }
+});
+
+// ── the match record is written as the play goes ─────────────────────────────────────────────────────────────
+
+/** Like room(), but the room also keeps the match log, as a started game does. */
+function loggedRoom(hands: { a: Card[]; b: Card[] }, top: Card) {
+  const t = room(hands, top);
+  const log = { setup: setupOf(t.engine, [['a'], ['b']]), actions: [] as any[] };
+  Object.assign(t.gd, log);
+  gameStateManager.setGameData(t.roomId, t.gd as any);
+  return { ...t, log };
+}
+
+test('record: a forgotten Check! is logged as a penalty BEFORE the player\'s next play, and the record replays to the engine\'s own table', () => {
+  const t = loggedRoom({ a: [c('K', 'hearts'), c('K', 'diamonds')], b: [c('K', 'spades'), c('9', 'diamonds'), c('9', 'clubs')] }, c('5', 'hearts'));
+  assert.equal(t.play('a', 'K_hearts').ok, true);      // second to last, no Check!: a penalty is owed
+  assert.equal(t.play('b', 'K_spades').ok, true);
+  const step = t.play('a', 'K_diamonds');              // the penalty card is charged, then K of diamonds is played
+  assert.deepEqual(step, { ok: true, penaltyCharged: true, checkDeclared: false });
+  const kinds = t.log.actions.map((a: any) => `${a.type}:${a.playerId}`);
+  assert.deepEqual(kinds, ['play:a', 'play:b', 'penalty:a', 'play:a']);
+  assert.equal(t.log.actions[2].count, 1);
+  assert.equal(t.log.actions[2].deckCount, t.engine.getState().deck.length);
+  const built = buildMatchRecord(t.log.setup, t.log.actions);
+  assert.ok(built.ok);
+  assert.deepEqual(built.record.snapshot.table, publicTableOf(t.engine), 'the replayed table equals the engine\'s own');
+});
+
+test('record: calling Check! is logged right after the play, and a refused play logs nothing', () => {
+  const t = loggedRoom({ a: [c('K', 'hearts'), c('2', 'hearts')], b: [c('9', 'spades'), c('9', 'diamonds'), c('9', 'clubs')] }, c('5', 'hearts'));
+  assert.equal(t.play('b', '9_spades').ok, false, 'not b\'s turn');
+  assert.equal(t.play('a', 'nope').ok, false, 'not in the hand');
+  assert.deepEqual(t.log.actions, [], 'nothing was logged for plays that were refused');
+  assert.equal(t.play('a', 'K_hearts', { declareCheck: true }).ok, true);
+  assert.deepEqual(t.log.actions.map((a: any) => a.type), ['play', 'check']);
+  const built = buildMatchRecord(t.log.setup, t.log.actions);
+  assert.ok(built.ok);
+  assert.deepEqual(built.record.snapshot.table, publicTableOf(t.engine));
+});
+
+test('record: what the tenant is sent holds the played cards and counts, never a card still in a hand', () => {
+  const t = loggedRoom({ a: [c('K', 'hearts'), c('K', 'diamonds')], b: [c('K', 'spades'), c('Q', 'clubs'), c('9', 'clubs')] }, c('5', 'hearts'));
+  t.play('a', 'K_hearts'); t.play('b', 'K_spades');
+  const sent: any = matchRecordOf(t.gd as any);
+  assert.deepEqual(sent.moves.map((m: any) => m.type), ['play', 'play']);
+  const text = JSON.stringify(sent);
+  for (const hidden of ['Q_clubs', '9_clubs', 'K_diamonds']) assert.equal(text.includes(hidden), false, `${hidden} is still in a hand`);
+  assert.equal(/"hand"|"hands"/.test(text), false);
+  assert.equal(sent.rulesVersion.length > 0, true);
+});
+
+test('record: a room without a log (started before it existed) still sends its public table', () => {
+  const t = room({ a: [c('K', 'hearts'), c('2', 'hearts')], b: [c('9', 'spades'), c('9', 'diamonds')] }, c('5', 'hearts'));
+  const sent: any = matchRecordOf(t.gd as any);
+  assert.deepEqual(sent.moves, []);
+  assert.deepEqual(sent.snapshot.table, publicTableOf(t.engine));
+  assert.equal('setup' in sent, false);
+});
+
+test('record: a log that does not replay (a corrupt room) falls back to the public table instead of failing', () => {
+  const t = loggedRoom({ a: [c('K', 'hearts'), c('2', 'hearts')], b: [c('9', 'spades'), c('9', 'diamonds')] }, c('5', 'hearts'));
+  t.log.actions.push({ type: 'check', playerId: 'a' }); // a holds two cards: not a legal action
+  const sent: any = matchRecordOf(t.gd as any);
+  assert.deepEqual(sent.snapshot.table, publicTableOf(t.engine));
+  assert.equal(sent.moves.length, 1, 'the stored actions still go out as they are');
 });

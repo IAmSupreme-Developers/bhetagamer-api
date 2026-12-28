@@ -1,7 +1,6 @@
 {
   "name": "@beta-gamer/ludo",
   "version": "0.1.0",
-  "private": true,
   "description": "Ludo rules, board topology and reference layout for beta-gamer. Rules only: dice are an input.",
   "type": "module",
   "sideEffects": false,
@@ -42,7 +41,8 @@
     "record:vectors": "tsx scripts/record-vectors.ts",
     "build": "npm run gen:version && tsup",
     "verify": "npm run typecheck && npm test && npm run check:hermes && npm run build",
-    "prepublishOnly": "npm run verify"
+    "prepublishOnly": "npm run verify",
+    "test:full": "cross-env LUDO_DIFF_GAMES=2000 LUDO_PLAYOUT_GAMES=500 tsx --test test/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^20",

@@ -7,7 +7,8 @@ import { LUDO_RULES, LUDO_RULES_CLASSIC, LUDO_RULES_FAST } from '../src/rules';
 import type { LudoEvent, LudoRules, LudoState } from '../src/types';
 import { mulberry32 } from './helpers/reference';
 
-const GAMES = 500;
+// 100 by default so `npm publish` (which runs the whole suite) stays fast; `npm run test:full` plays 500 (and 2,000 differential games per cell).
+const GAMES = Math.max(1, parseInt(process.env.LUDO_PLAYOUT_GAMES || '100', 10) || 100);
 const CAP = 20_000;
 const RULESETS: LudoRules[] = [LUDO_RULES, LUDO_RULES_CLASSIC, LUDO_RULES_FAST];
 

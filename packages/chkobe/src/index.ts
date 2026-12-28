@@ -2,6 +2,7 @@ export {
   canPlay, legalPlays, mustDeclareCheck, applyPlay, drawPlan, applyDraw, applyPenalty, declareCheck, removePlayer,
   topCard, cloneTable,
 } from './game';
+export { buildMatchRecord } from './record';
 export { Chkobe, isChkobeTable } from './table';
 export { CHKOBE_RULES, CHKOBE_MIN_PLAYERS, CHKOBE_MAX_PLAYERS } from './rules';
 export { playerTeam, isTeamFinished, resolveWinnersByScore } from './teams';
@@ -11,3 +12,4 @@ export type {
   Suit, Rank, Card, PendingPickup, PublicPlayer, ChkobeTable, Play, ChkobeEvent, PlayRejectReason, PlayResult,
   DrawRejectReason, DrawResult, DrawPlan, CheckResult, PlayOptions, DrawOptions,
 } from './types';
+export type { ChkobeAction, ChkobeMatchSetup, ChkobeMatchRecord, ChkobeRecordRejection, MatchRecordResult } from './record';

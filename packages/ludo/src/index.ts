@@ -17,6 +17,8 @@ export {
 export type { MovePreview } from './movement';
 export { initialState, applyRoll, applyMove, removePlayer, status } from './engine';
 export { toWire, fromWire, LEGACY_ERROR_TEXT } from './wire';
+export { buildMatchRecord } from './record';
+export type { LudoAction, LudoMatchSetup, LudoMatchRecord, LudoRecordRejection, MatchRecordResult } from './record';
 export { Ludo } from './ludo';
 export type { LudoInit } from './ludo';
 export { RULES_VERSION } from './version';

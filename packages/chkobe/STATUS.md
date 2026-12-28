@@ -46,3 +46,11 @@ These come from the original engine, are verified by running it, and are reprodu
 2. `pnpm install`, then `pnpm -r test`, `pnpm build` for this package, and play one live game of chkobe on the server.
 3. Client work (Expo app, web client): highlight with `legalPlays`, predict plays with `applyPlay`, roll back on error.
 4. License decision (D1) before publishing.
+
+## Added 27 Dec 2026
+
+- Reviewed first: package suite 362 of 362 and `tsc` clean before the change; no banned APIs in `src`; the reference engine is the documented copy of the original (hashes in `reference/README.md`).
+- `buildMatchRecord(setup, moves)` (`src/record.ts`, exported): replays the public actions (`play` with the full card and any declared suit, `draw` and `penalty` with the count, whether the discard pile was reshuffled and the deck size after, `check`, `remove`) from the public table as dealt, with the teams and the rules, and returns `{ ok: true, record: { setup, moves, snapshot: { table, groups }, rulesVersion } }` or `{ ok: false, reason, at }`. A record never contains a hand or the deck. `weighted_score` cannot be recorded (a play that could settle it needs every hand): such a play answers `hands_required`.
+- Tests (`test/match-record.test.ts`, 12): every game of six rule sets (the shipped one and the variants of the differential test) is played on the ORIGINAL engine, the public actions are noted as they happen, and the record built from them ends on exactly the original engine's public table and teams; illegal actions, actions after the end, no hands in the record. Eight mutations each fail tests. Package total 374.
+- Server: the room keeps `setup` and `actions` (plain JSON, next to the engine); `play-step.ts` and the draw handler log them; `game.ended` carries `moves`, `setup`, `snapshot`, `rulesVersion`. Origin and abort wired like the other games. A room started before the log existed, a log that does not replay, or a `weighted_score` room falls back to the public table.
+- Not done: publish (not on npm; the package has no licence), the app's optimistic play and the bots engine swap (both after publishing).

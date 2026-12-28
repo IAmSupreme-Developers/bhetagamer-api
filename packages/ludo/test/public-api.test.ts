@@ -4,13 +4,14 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as api from '../src/index';
 import { buildReadme } from '../scripts/gen-readme';
 
 const EXPECTED_RUNTIME_EXPORTS = [
   'BASE', 'COLOR_START', 'FINISHED', 'GRID_SIZE', 'LAYOUT_15', 'LEGACY_ERROR_TEXT', 'LUDO_COLORS', 'LUDO_RULES',
   'LUDO_RULES_CLASSIC', 'LUDO_RULES_FAST', 'LUDO_TIMINGS', 'LUDO_TIMINGS_FAST', 'Ludo', 'RING_SIZE', 'RULES',
-  'RULES_VERSION', 'STRETCH_LEN', 'STRETCH_START', 'applyMove', 'applyRoll', 'cellFor', 'fromWire', 'initialState',
+  'RULES_VERSION', 'STRETCH_LEN', 'STRETCH_START', 'applyMove', 'applyRoll', 'buildMatchRecord', 'cellFor', 'fromWire', 'initialState',
   'isBlockedByOpponent', 'isEffectivelySafe', 'isPathBlocked', 'isSafeSquare', 'landingPosition', 'legalTokenMoves',
   'previewMove', 'removePlayer', 'resolveRules', 'ringCell', 'stackSize', 'startCell', 'status', 'toAbsolute',
   'toLocal', 'toWire', 'toWireRules',
@@ -39,7 +40,7 @@ test('README rules table shows the real defaults', () => {
   }
 });
 
-const hermes = (dir?: string) => spawnSync(process.execPath, ['scripts/check-hermes.mjs', ...(dir ? [dir] : [])], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
+const hermes = (dir?: string) => spawnSync(process.execPath, ['scripts/check-hermes.mjs', ...(dir ? [dir] : [])], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' });
 
 test('check-hermes passes on src', () => {
   const r = hermes();

@@ -12,8 +12,11 @@ import { safeMarkSessionEnded } from '../shared/lifecycle';
 import { getMatchConfig } from '../shared/game-configs';
 import socketEventbus from '@/lib/socket/eventbus';
 import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPayload, HostedCreateTicketPayload, HostedAddPlayerPayload, HostedPromoteTicketPayload } from '@/lib/socket/eventbus';
-import type { GameType, MatchGroup, MatchPlayer } from '../../gaas/types';
-import { LudoGameState, startState, rollAction, moveAction, removeAction, migrateLegacyGameData } from './actions';
+import type { GameType, MatchGroup, MatchPlayer, MatchStartInfo } from '../../gaas/types';
+import type { LudoAction as RecordAction } from '@beta-gamer/ludo';
+import { registerWebhookRecord } from '../shared/session';
+import { registerAbortHook } from '../shared/abort';
+import { LudoGameState, startState, rollAction, moveAction, removeAction, migrateLegacyGameData, matchRecordOf } from './actions';
 import { LudoAction, LudoAfkLimits, TurnClock, afkFor, legacyLimits, resolveLudoAfk } from './afk';
 import { LUDO_RULES, LUDO_COLORS, LudoColor, LudoRules } from './rules';
 import type { BotBiasMap } from '../shared/bot-bias';
@@ -93,6 +96,13 @@ interface LudoGameData extends BaseGameData {
    *  sockets to reconstruct it). Empty object when no bot is in the
    *  room — every roll then stays plain Math.random(). */
   botBias: BotBiasMap;
+  /** How the match started (seat order and colours) and everything that happened in it, in order: what the match record is built
+   *  from. Optional only for rooms persisted before this existed. */
+  setup?:   { players: string[]; colors: LudoColor[] };
+  actions?: RecordAction[];
+  /** Set the moment the match has been announced and reported as over (by the game, a resignation, a forfeit or the tenant), so a
+   *  timer that fires later cannot announce or report it a second time. */
+  reported?: boolean;
 }
 
 const rulesOf = (gd: LudoGameData): LudoRules => gd.rules ?? LUDO_RULES;
@@ -113,8 +123,17 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
   const ns = io.of(`/${GAME}`);
   attachSessionAuth(ns); // reject handshake before any game:* event can fire
 
+  // What the tenant is sent when a match ends: every roll, move and removal in order, the setup, the final state and the rules version.
+  registerWebhookRecord(GAME, (room) => matchRecordOf(room.gameData as unknown as LudoGameData));
+
   // ── Game over ──────────────────────────────────────────────────────────────
   const emitGameOver = (roomId: string, winner: string | undefined, reason: string) => {
+    // A match is over once. The winning move ends the game from a timer (after its animation), and the tenant can also stop a
+    // match meanwhile: whichever comes second must not announce or report it again. (Not "is the room finished?": a resignation
+    // finishes the room BEFORE it calls this, and still has to be announced and reported.)
+    const live = gameStateManager.getRoom(roomId)?.gameData as LudoGameData | undefined;
+    if (live?.reported) return;
+    if (live) live.reported = true;
     clearAfkTimer(roomId);
     gameStateManager.endGame(roomId, winner);
     const room = gameStateManager.getRoom(roomId);
@@ -141,6 +160,20 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     ns.to(roomId).emit('game:over', { winner, winners: winner ? [winner] : [], reason: 'disconnect' });
   });
 
+  // The tenant stopped this match (POST /v1/rooms/:roomId/abort). No winner. The players are told with `game:over`, which carries
+  // `reason: 'cancelled'` plus the tenant's own text as `abortReason`; the tenant's `game.ended` webhook carries the same text in
+  // result.finalState. Timers that are still pending (animation hand-offs, the winning move's delayed game over) find the match
+  // already reported and do nothing.
+  registerAbortHook(GAME, (roomId, { reason }) => {
+    const live = gameStateManager.getRoom(roomId)?.gameData as LudoGameData | undefined;
+    if (live?.reported) return;
+    if (live) live.reported = true;
+    clearAfkTimer(roomId);
+    gameStateManager.endGame(roomId, undefined);
+    ns.to(roomId).emit('game:over', { winner: undefined, winners: [], reason: 'cancelled', abortReason: reason });
+    safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
+  });
+
   const onAfkForfeit = (roomId: string, loserId: string) => {
     const room   = gameStateManager.getRoom(roomId);
     const active = room?.players.filter(p => p.id !== loserId) ?? [];
@@ -164,6 +197,7 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       return;
     }
     gd.gameState = removed.state;
+    (gd.actions ??= []).push({ type: 'remove', playerId: loserId });
     gameStateManager.handlePlayerQuit(loserId);
     gameStateManager.setTurn(roomId, gd.gameState.currentTurn);
 
@@ -197,9 +231,9 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
   }
 
   // ── Start game ─────────────────────────────────────────────────────────────
-  const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups, matchGroups }: {
+  const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups, matchGroups, matchInfo }: {
     players: Player[]; sockets: (Socket | null)[]; sessionId?: string;
-    afkTimeoutEnabled: boolean; groups?: string[][]; matchGroups?: MatchGroup[];
+    afkTimeoutEnabled: boolean; groups?: string[][]; matchGroups?: MatchGroup[]; matchInfo?: MatchStartInfo;
   }) => {
     const colors = LUDO_COLORS.slice(0, players.length) as LudoColor[];
     players.forEach((p, i) => { p.color = colors[i]; });
@@ -212,11 +246,12 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     const { room } = createGameRoom({
       game: GAME, players, sockets, groups,
       namespace: ns, sessionId,
-      initialGameData: { gameState, rules: LUDO_RULES, afkTimeoutMs: afk.rollMs, afkWarnMs: afk.rollWarnMs, afk, botBias },
+      initialGameData: { gameState, rules: LUDO_RULES, afkTimeoutMs: afk.rollMs, afkWarnMs: afk.rollWarnMs, afk, botBias, setup: { players: players.map(p => p.id), colors }, actions: [] },
       afk: afkTimeoutEnabled
         ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: afkFor(afk, 'roll') }
         : undefined,
       matchGroups,
+      matchInfo,
     });
 
     // The first roll's clock (armed above by createGameRoom), recorded so it can be sent now and on reconnect.
@@ -246,10 +281,10 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
 
   // ── Matchmaker ─────────────────────────────────────────────────────────────
   const matchmaker = new GroupMatchmaker(
-    (_game: string, matchGroups: MatchGroup[], _config: any) => {
+    (_game: string, matchGroups: MatchGroup[], _config: any, info?: MatchStartInfo) => {
       const { players, sockets, groups } = buildMatchPayload(matchGroups, ns);
       const sessionId = matchGroups[0]?.players[0]?.sessionId ?? matchGroups[1]?.players[0]?.sessionId;
-      startGame({ players, sockets, groups, sessionId, afkTimeoutEnabled: true, matchGroups });
+      startGame({ players, sockets, groups, sessionId, afkTimeoutEnabled: true, matchGroups, matchInfo: info });
     },
     ns,
   );
@@ -283,7 +318,7 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     const pool = matchmaker.getPool(GAME, tenantId, config);
     const groups = pool.filter((g) => groupIds.includes(g.id));
     if (groups.length < config.minGroups) { callback(null); return; }
-    matchmaker.startMatch(GAME, tenantId, groups, config);
+    matchmaker.startMatch(GAME, tenantId, groups, config, { origin: 'hosted_rest' });
     callback({ groupCount: groups.length });
   });
 
@@ -492,6 +527,13 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     });
 
     // ── Tenant hooks ─────────────────────────────────────────────────────
+    /**
+     * ⚠️ USE AT YOUR OWN RISK. Supported, not deprecated, but these two events trust the client. The ids in `playerIds` are
+     * NOT compared with the caller, so any connected player can name any other connected, free player into a match. Players
+     * already in a room, the public queue or a hosted group are refused (see GroupMatchmaker.busyReason). With a live backend,
+     * prefer the REST routes: the API key proves who is asking. A match started this way says so in its `match.started`
+     * webhook (`origin: 'hosted_socket'`, `initiatedBy`), and the tenant can stop it with POST /v1/rooms/:roomId/abort.
+     */
     socket.on('hosted:submit_group', (data: { playerIds: string[] }) => {
       const config = getMatchConfig(GAME);
       const tenantId = requireSession(socket)?.tenantId ?? '__no_session__';
@@ -515,14 +557,18 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
 
     socket.on('hosted:start_match', (data: { groupIds: string[] }) => {
       const config = getMatchConfig(GAME);
-      const tenantId = requireSession(socket)?.tenantId ?? '__no_session__';
+      const session = requireSession(socket);
+      const tenantId = session?.tenantId ?? '__no_session__';
       const pool = matchmaker.getPool(GAME, tenantId, config);
       const groups = pool.filter(g => data.groupIds.includes(g.id));
       if (groups.length < config.minGroups) {
         socket.emit('error', { message: 'Not enough groups to start match', code: 'NOT_ENOUGH_GROUPS' });
         return;
       }
-      matchmaker.startMatch(GAME, tenantId, groups, config);
+      matchmaker.startMatch(GAME, tenantId, groups, config, {
+        origin: 'hosted_socket',
+        ...(session?.playerId ? { initiatedBy: { playerId: session.playerId, sessionId: session.sessionId } } : {}),
+      });
       socket.emit('hosted:match_started', { groupCount: groups.length });
     });
 
@@ -551,6 +597,7 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       const result = rolled.state;
 
       const rolledDice = result.dice ?? (result.lastEvent?.type === 'rolled' ? result.lastEvent.dice : null);
+      if (rolledDice !== null) (gd.actions ??= []).push({ type: 'roll', playerId: data.playerId, dice: rolledDice });
       gd.gameState = result;
       gameStateManager.setGameData(data.roomId, gd);
       // 🐛 room.currentTurn otherwise never moves off its initial 0 for
@@ -614,6 +661,7 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
         result.players.flatMap((p: any) => p.tokens.map((t: any) => `${t.id}:${t.position}`))
       );
 
+      (gd.actions ??= []).push({ type: 'move', playerId: data.playerId, tokenId: data.tokenId });
       gd.gameState = result;
       gameStateManager.setGameData(data.roomId, gd);
       gameStateManager.setTurn(data.roomId, gd.gameState.currentTurn); // see ludo:roll for why

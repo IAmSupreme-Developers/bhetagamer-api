@@ -5,7 +5,7 @@ import * as api from '../src/index';
 test('public API is exactly this list (adding or removing an export is a deliberate change)', () => {
   assert.deepEqual(Object.keys(api).sort(), [
     'ARROWS', 'Archery', 'BOWS', 'DEFAULT_CONFIG', 'EYE_HEIGHT', 'GRAVITY', 'MAX_PITCH_DEG', 'MAX_YAW_DEG', 'MIN_PITCH_DEG',
-    'RINGS', 'RULES_VERSION', 'TARGET_RADIUS', 'applyReady', 'applyShot', 'applyTimeout', 'createMatch', 'findArrow', 'findBow',
+    'RINGS', 'RULES_VERSION', 'TARGET_RADIUS', 'applyReady', 'applyShot', 'applyTimeout', 'buildMatchRecord', 'compactState', 'createMatch', 'findArrow', 'findBow',
     'flight', 'fromWire', 'generateScene', 'isArcheryState', 'removePlayer', 'residualFor', 'resolveArcheryRules', 'ringFor',
     'simulateShot', 'status', 'suggestedAim', 'swayAt', 'toWire', 'validateInput',
   ]);

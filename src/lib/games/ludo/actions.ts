@@ -12,7 +12,9 @@
 
 import {
   LEGACY_ERROR_TEXT,
+  RULES_VERSION,
   applyMove,
+  buildMatchRecord,
   applyRoll,
   fromWire,
   initialState,
@@ -20,8 +22,8 @@ import {
   resolveRules,
   toWire,
 } from '@beta-gamer/ludo';
-import type { LudoRejection, LudoRules as PackageRules, LudoState, LudoWireState } from '@beta-gamer/ludo';
-import { LudoRules, LudoColor } from './rules';
+import type { LudoAction as RecordAction, LudoRejection, LudoRules as PackageRules, LudoState, LudoWireState } from '@beta-gamer/ludo';
+import { LudoRules, LudoColor, LUDO_RULES } from './rules';
 import { BotBiasMap } from '../shared/bot-bias';
 import { chooseDie } from './dice';
 
@@ -95,4 +97,25 @@ export function migrateLegacyGameData(gd: { engine?: { rules?: LudoRules }; rule
   if (!gd.engine) return;
   if (!gd.rules && gd.engine.rules) gd.rules = gd.engine.rules;
   delete gd.engine;
+}
+
+/** What a room keeps so the match can be recorded: who sat down (in seat order, with colours) and every roll, move and removal. */
+export interface MatchLog {
+  setup?: { players: string[]; colors: LudoColor[] };
+  actions?: RecordAction[];
+}
+
+/**
+ * What the tenant is sent when a match ends: every action in order (`moves`), how the match started (`setup`), the final state
+ * (`snapshot`) and the rules version, built by the rules package by replaying the actions so the two always agree. If the room has
+ * no log (it started before the log existed) or the log is not a legal game, falls back to what the room holds.
+ */
+export function matchRecordOf(gd: MatchLog & { gameState: LudoGameState; rules?: LudoRules }): Record<string, unknown> {
+  if (gd.setup && gd.actions) {
+    const built = buildMatchRecord({ players: gd.setup.players, colors: gd.setup.colors, rules: packageRules(gd.rules ?? LUDO_RULES) }, gd.actions);
+    if (built.ok) return { moves: built.record.moves, setup: built.record.setup, snapshot: built.record.snapshot, rulesVersion: built.record.rulesVersion };
+    console.error(`[ludo] the stored actions are not a legal game (${built.reason} at action ${built.at}); sending the room's own state`);
+  }
+  const parsed = fromWire(gd.gameState);
+  return { moves: gd.actions ?? [], ...(gd.setup ? { setup: gd.setup } : {}), snapshot: parsed.ok ? parsed.state : gd.gameState, rulesVersion: RULES_VERSION };
 }

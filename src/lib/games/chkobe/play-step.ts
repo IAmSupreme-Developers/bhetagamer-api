@@ -12,9 +12,11 @@
  */
 import type { ChkobeEngine, ChkobeGameState, Suit } from './ChkobeEngine';
 import { CHKOBE_RULES } from './rules';
+import { logAction } from './record';
+import type { MatchLog } from './record';
 
 /** The parts of the room's game data this step reads and writes. */
-export interface PlayRoomData {
+export interface PlayRoomData extends MatchLog {
   engine: ChkobeEngine;
   gameState: ChkobeGameState;
   /** The player who played their second-to-last card without calling Check!, and owes a penalty card at their next play. */
@@ -53,16 +55,21 @@ export function playStep(
   // 2. A penalty owed from an earlier play is charged now, before this card is played.
   let penaltyCharged = false;
   if (gd.pendingCheckPenalty === play.playerId) {
-    gd.engine.applyCheckPenalty(play.playerId);
+    const pileBefore = gd.engine.getState().discardPile.length;
+    const drawn = gd.engine.applyCheckPenalty(play.playerId);
+    const after = gd.engine.getState();
+    logAction(gd, { type: 'penalty', playerId: play.playerId, count: drawn.length, reshuffled: after.discardPile.length < pileBefore, deckCount: after.deck.length });
     gd.pendingCheckPenalty = null;
     penaltyCharged = true;
   }
 
   const player = gd.engine.getState().players.find(p => p.id === play.playerId);
   const wasSecondToLast = player?.hand.length === 2;
+  const card = player?.hand.find(c => c.id === play.cardId);
 
   const err = gd.engine.playCard(play.playerId, play.cardId, play.declaredSuit);
   if (err) return { ok: false, error: err }; // not reachable after validatePlay(); kept as a guard
+  if (card) logAction(gd, { type: 'play', playerId: play.playerId, card: { ...card }, ...(play.declaredSuit ? { declaredSuit: play.declaredSuit } : {}) });
 
   gd.gameState = gd.engine.getState();
 
@@ -74,7 +81,7 @@ export function playStep(
   let checkDeclared = false;
   if (wasSecondToLast && checkRequired) {
     if (play.declareCheck) {
-      gd.engine.declareCheck(play.playerId);
+      if (gd.engine.declareCheck(play.playerId) === null) logAction(gd, { type: 'check', playerId: play.playerId });
       checkDeclared = true;
     } else if (!penaltyCharged) {
       gd.pendingCheckPenalty = play.playerId;

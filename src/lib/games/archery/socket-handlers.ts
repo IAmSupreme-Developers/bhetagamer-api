@@ -9,13 +9,16 @@ import { buildMatchPayload, groupsFromPlayers } from '../shared/multi/group-util
 import { createGameRoom } from '../shared/multi/room-factory';
 import { randomBytes } from 'node:crypto';
 import { safeMarkSessionEnded } from '../shared/lifecycle';
+import { registerWebhookRecord } from '../shared/session';
+import { registerAbortHook } from '../shared/abort';
 import { getMatchConfig } from '../shared/game-configs';
-import type { GameType, MatchGroup, MatchPlayer } from '../../gaas/types';
-import type { ArcheryState } from '@beta-gamer/archery';
+import type { GameType, MatchGroup, MatchPlayer, MatchStartInfo } from '../../gaas/types';
+import type { ArcheryAction, ArcheryState } from '@beta-gamer/archery';
 import {
   startArchery, viewOf, revive, readyAction, shootAction, timeoutAction, nextTimer, gameOverInfo, scoresOf, REJECT_TEXT,
+  parseShot, logAction, leaveAction, matchRecordOf, setupOf,
 } from './actions';
-import type { ActionOutcome } from './actions';
+import type { ActionOutcome, MatchLog } from './actions';
 import socketEventbus from '@/lib/socket/eventbus';
 import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPayload, HostedCreateTicketPayload, HostedAddPlayerPayload, HostedPromoteTicketPayload } from '@/lib/socket/eventbus';
 
@@ -38,7 +41,7 @@ function resolveRoomArcheryOverrides(sockets: (Socket | null | undefined)[]): un
   return undefined;
 }
 
-interface ArcheryGameData extends BaseGameData {
+interface ArcheryGameData extends BaseGameData, MatchLog {
   /** THE game state: the @beta-gamer/archery state, plain JSON. There is no engine object. */
   match: ArcheryState;
   sessionId?: string;
@@ -69,8 +72,20 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
   const ns = io.of(`/${GAME}`);
   attachSessionAuth(ns); // reject handshake before any game:* event can fire
 
+  // What the tenant is sent when a match ends: every action in order, the setup, the final state (no flight paths) and the rules
+  // version. Built by the package from the action log, so it always replays to the result.
+  registerWebhookRecord(GAME, (room) => matchRecordOf(room.gameData as unknown as ArcheryGameData));
+
   const emitGameOver = (roomId: string, winner: string | undefined, reason: string) => {
     clearRoomTimer(roomId);
+    // A player resigned or was removed (AFK) before the match finished: the package ends the match for them, so the log, the totals
+    // and the record agree with the result the tenant is told.
+    const live = gameStateManager.getRoom(roomId)?.gameData as ArcheryGameData | undefined;
+    if (live?.match && live.match.phase !== 'resolved' && winner && reason !== 'cancelled') {
+      const loser = live.match.players.find((p) => p !== winner);
+      const left = loser ? leaveAction(live, loser) : null;
+      if (left) live.match = left;
+    }
     gameStateManager.endGame(roomId, winner);
     const room = gameStateManager.getRoom(roomId);
     const gd = room?.gameData as ArcheryGameData | undefined;
@@ -82,6 +97,15 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
     });
     safeMarkSessionEnded(roomId, GAME, winner, reason);
   };
+
+  // The tenant stopped this match (POST /v1/rooms/:roomId/abort). No winner. The room timer is cleared first, so nothing fires after
+  // the stop; the players are told with `game:over` (`reason: 'cancelled'`, the tenant's text as `abortReason`).
+  registerAbortHook(GAME, (roomId, { reason }) => {
+    clearRoomTimer(roomId);
+    gameStateManager.endGame(roomId, undefined);
+    ns.to(roomId).emit('game:over', { winner: undefined, winners: [], totals: {}, reason: 'cancelled', abortReason: reason });
+    safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
+  });
 
   /** (Re)arm the one timer the match needs next: the ready timeout while waiting for `ready`, the shot clock while aiming. */
   const armTimer = (roomId: string) => {
@@ -96,7 +120,7 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
   rearm = armTimer;
 
   /** Apply a result: store the new state, tell everyone in ONE update (events + state), then end the game or re-arm. */
-  const commit = (roomId: string, result: ActionOutcome, socket: Socket | null, moveType: string, playerId?: string): boolean => {
+  const commit = (roomId: string, result: ActionOutcome, socket: Socket | null, moveType: string, playerId?: string, action?: ArcheryAction): boolean => {
     if (!result.ok) {
       socket?.emit('error', { message: REJECT_TEXT[result.reason] ?? result.reason, code: result.reason });
       return false;
@@ -105,6 +129,7 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
     const gd = room?.gameData as ArcheryGameData | undefined;
     if (!room || !gd) return false;
     gd.match = result.state;
+    if (action) logAction(gd, action); // set everything on gd BEFORE the save: updateGameState copies it
     gameStateManager.updateGameState(roomId, gd, { type: moveType, playerId });
     ns.to(roomId).emit('archery:update', { events: result.events, ...viewOf(result.state) });
     if (result.state.phase === 'resolved') {
@@ -123,7 +148,8 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
     if (!room || !gd?.match || room.state === 'finished') return;
     // A paused room (a player dropped and has time to reconnect) must not lose arrows meanwhile: look again shortly.
     if (room.state !== 'playing') { roomTimers.set(roomId, setTimeout(() => onTimer(roomId, kind), 2000)); return; }
-    commit(roomId, timeoutAction(gd.match, kind, Date.now()), null, kind === 'ready' ? 'ready_timeout' : 'shot_timeout');
+    const nowMs = Date.now();
+    commit(roomId, timeoutAction(gd.match, kind, nowMs), null, kind === 'ready' ? 'ready_timeout' : 'shot_timeout', undefined, { type: 'timeout', kind, nowMs });
   }
 
   // A player who disconnects gets 60s to come back (the room is paused meanwhile). If they don't, GameStateManager ends
@@ -137,9 +163,9 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
     ns.to(roomId).emit('game:over', { winner, winners: winner ? [winner] : [], reason: 'disconnect' });
   });
 
-  const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups: incomingGroups, matchGroups }: {
+  const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups: incomingGroups, matchGroups, matchInfo }: {
     players: Player[]; sockets: (Socket | null)[]; sessionId?: string;
-    afkTimeoutEnabled: boolean; groups?: string[][]; matchGroups?: MatchGroup[];
+    afkTimeoutEnabled: boolean; groups?: string[][]; matchGroups?: MatchGroup[]; matchInfo?: MatchStartInfo;
   }) => {
     const groups = incomingGroups ?? groupsFromPlayers(players);
     const match = startArchery(players.map(p => p.id), resolveRoomArcheryOverrides(sockets), Date.now(), secretSeed());
@@ -152,8 +178,9 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
       groups,
       namespace: ns,
       sessionId,
-      initialGameData: { match, sessionId, afkTimeoutEnabled },
+      initialGameData: { match, sessionId, afkTimeoutEnabled, setup: setupOf(match), actions: [] },
       matchGroups,
+      
     });
 
     ns.to(room.id).emit('game:started', {
@@ -167,7 +194,7 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
 
   // ── Matchmaker ───────────────────────────────────────────────────────────
   const matchmaker = new GroupMatchmaker(
-    (_game: string, matchGroups: MatchGroup[], _config: any) => {
+    (_game: string, matchGroups: MatchGroup[], _config: any, info?: MatchStartInfo) => {
       const { players, sockets, groups } = buildMatchPayload(matchGroups, ns);
       // 🐛 sessionId was never extracted here before (N-groups-safe form,
       // since archery supports 2-4 solo groups per match, unlike the
@@ -175,7 +202,7 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
       // archery matches formed via the matchmaker never resolved a GaaS
       // session, so game.ended (and now match.started) could never fire.
       const sessionId = matchGroups.flatMap(g => g.players).find(p => p.sessionId)?.sessionId;
-      startGame({ players, sockets, groups, sessionId, afkTimeoutEnabled: true, matchGroups });
+      startGame({ players, sockets, groups, sessionId, afkTimeoutEnabled: true, matchGroups, matchInfo: info });
     },
     ns,
   );
@@ -208,7 +235,7 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
     const pool = matchmaker.getPool(GAME, tenantId, config);
     const groups = pool.filter((g) => groupIds.includes(g.id));
     if (groups.length < config.minGroups) { callback(null); return; }
-    matchmaker.startMatch(GAME, tenantId, groups, config);
+    matchmaker.startMatch(GAME, tenantId, groups, config, { origin: 'hosted_rest' });
     callback({ groupCount: groups.length });
   });
 
@@ -420,6 +447,13 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
     });
 
     // ── Tenant hooks ─────────────────────────────────────────────────────
+    /**
+     * ⚠️ USE AT YOUR OWN RISK. Supported, not deprecated, but these two events trust the client. The ids in `playerIds` are
+     * NOT compared with the caller, so any connected player can name any other connected, free player into a match. Players
+     * already in a room, the public queue or a hosted group are refused (see GroupMatchmaker.busyReason). With a live backend,
+     * prefer the REST routes: the API key proves who is asking. A match started this way says so in its `match.started`
+     * webhook (`origin: 'hosted_socket'`, `initiatedBy`), and the tenant can stop it with POST /v1/rooms/:roomId/abort.
+     */
     socket.on('hosted:submit_group', (data: { playerIds: string[] }) => {
       const config = getMatchConfig(GAME);
       const tenantId = requireSession(socket)?.tenantId ?? '__no_session__';
@@ -450,7 +484,11 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
         socket.emit('error', { message: 'Not enough groups to start match', code: 'NOT_ENOUGH_GROUPS' });
         return;
       }
-      matchmaker.startMatch(GAME, tenantId, groups, config);
+      const session = requireSession(socket);
+      matchmaker.startMatch(GAME, tenantId, groups, config, {
+        origin: 'hosted_socket',
+        ...(session?.playerId ? { initiatedBy: { playerId: session.playerId, sessionId: session.sessionId } } : {}),
+      });
       socket.emit('hosted:match_started', { groupCount: groups.length });
     });
 
@@ -471,7 +509,8 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
       if (!room || room.state !== 'playing') { socket.emit('error', { message: 'Game not in progress' }); return; }
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
       const gd = room.gameData as ArcheryGameData;
-      commit(data.roomId, readyAction(gd.match, data.playerId, Date.now()), socket, 'ready', data.playerId);
+      const nowMs = Date.now();
+      commit(data.roomId, readyAction(gd.match, data.playerId, nowMs), socket, 'ready', data.playerId, { type: 'ready', playerId: data.playerId, nowMs });
     });
 
     // ── Shoot: the client sends INPUTS only (bowId, arrowId, yawDeg, pitchDeg, draw, holdMs). The package works out where the
@@ -481,7 +520,9 @@ export const initializeArcheryHandlers = (io: SocketIOServer) => {
       if (!room || room.state !== 'playing') { socket.emit('error', { message: 'Game not in progress' }); return; }
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
       const gd = room.gameData as ArcheryGameData;
-      commit(data.roomId, shootAction(gd.match, data.playerId, data, Date.now(), secretSeed()), socket, 'shoot', data.playerId);
+      const nowMs = Date.now(), seed = secretSeed(), input = parseShot(data);
+      commit(data.roomId, shootAction(gd.match, data.playerId, data, nowMs, seed), socket, 'shoot', data.playerId,
+        input ? { type: 'shot', playerId: data.playerId, nowMs, secretSeed: seed, input } : undefined);
     });
 
     registerBaseHandlers(socket, ns, GAME, emitGameOver, (_s, room) => {

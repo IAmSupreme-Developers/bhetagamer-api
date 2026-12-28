@@ -12,10 +12,14 @@ import { safeMarkSessionEnded } from '../shared/lifecycle';
 import { getMatchConfig } from '../shared/game-configs';
 import socketEventbus from '@/lib/socket/eventbus';
 import type { HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPayload, HostedCreateTicketPayload, HostedAddPlayerPayload, HostedPromoteTicketPayload } from '@/lib/socket/eventbus';
-import type { GameType, MatchGroup } from '../../gaas/types';
+import type { GameType, MatchGroup, MatchStartInfo } from '../../gaas/types';
+import { registerWebhookRecord } from '../shared/session';
+import { registerAbortHook } from '../shared/abort';
 import { ChkobeEngine, ChkobeGameState, Suit } from './ChkobeEngine';
 import { CHKOBE_RULES } from './rules';
 import { playStep } from './play-step';
+import { logAction, matchRecordOf, setupOf } from './record';
+import type { MatchLog } from './record';
 import { RULES_VERSION } from '@beta-gamer/chkobe';
 import type { BotBiasMap } from '../shared/bot-bias';
 
@@ -25,7 +29,7 @@ const AFK_MS = 120_000;
 const AFK_WARN_MS = 90_000;
 const DEFAULT_ELO = 1200;
 
-interface ChkobeGameData extends BaseGameData {
+interface ChkobeGameData extends BaseGameData, MatchLog {
   engine: ChkobeEngine;
   gameState: ChkobeGameState;
   sessionId?: string;
@@ -83,6 +87,10 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
   const ns = io.of(`/${GAME}`);
   attachSessionAuth(ns); // reject handshake before any game:* event can fire
 
+  // What the tenant is sent when a match ends: every public action in order, the setup, the public table at the end and the rules
+  // version. Never a hand or the deck (those stay in ChkobeEngine).
+  registerWebhookRecord(GAME, (room) => matchRecordOf(room.gameData as unknown as ChkobeGameData));
+
   const emitGameOver = (roomId: string, winner: string | undefined, reason: string) => {
     clearAfkTimer(roomId);
     gameStateManager.endGame(roomId, winner);
@@ -109,6 +117,16 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     ns.to(roomId).emit('game:over', { winner, winners: winner ? [winner] : [], reason: 'disconnect' });
   });
 
+  // The tenant stopped this match (POST /v1/rooms/:roomId/abort). No winner. The players are told with `game:over`, which carries
+  // `reason: 'cancelled'` plus the tenant's own text as `abortReason`; the tenant's `game.ended` webhook carries the same text in
+  // result.finalState.
+  registerAbortHook(GAME, (roomId, { reason }) => {
+    clearAfkTimer(roomId);
+    gameStateManager.endGame(roomId, undefined);
+    ns.to(roomId).emit('game:over', { winner: undefined, winners: [], reason: 'cancelled', abortReason: reason });
+    safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
+  });
+
   const onAfkForfeit = (roomId: string, loserId: string) => {
     const room = gameStateManager.getRoom(roomId);
     if (!room) return;
@@ -129,6 +147,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     // "Not your turn" and they'd get wrongly AFK'd too.
     const gd = room.gameData as ChkobeGameData;
     gd.engine.removePlayer(loserId);
+    logAction(gd, { type: 'remove', playerId: loserId });
     gd.gameState = gd.engine.getState();
     gameStateManager.handlePlayerQuit(loserId);
     gameStateManager.setTurn(roomId, gd.gameState.currentTurn);
@@ -145,8 +164,8 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     }
   };
 
-  const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups, matchGroups }: {
-    players: Player[]; sockets: (Socket | null)[]; sessionId?: string; afkTimeoutEnabled: boolean; groups?: string[][]; matchGroups?: MatchGroup[];
+  const startGame = ({ players, sockets, sessionId, afkTimeoutEnabled, groups, matchGroups, matchInfo }: {
+    players: Player[]; sockets: (Socket | null)[]; sessionId?: string; afkTimeoutEnabled: boolean; groups?: string[][]; matchGroups?: MatchGroup[]; matchInfo?: MatchStartInfo;
   }) => {
     const resolvedGroups = groups ?? groupsFromPlayers(players);
     const botBias = resolveBotBias(sockets);
@@ -160,9 +179,10 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
       groups: resolvedGroups,
       namespace: ns,
       sessionId,
-      initialGameData: { engine, gameState, sessionId, afkTimeoutEnabled, pendingCheckPenalty: null, botBias },
+      initialGameData: { engine, gameState, sessionId, afkTimeoutEnabled, pendingCheckPenalty: null, botBias, setup: setupOf(engine, resolvedGroups), actions: [] },
       afk: afkTimeoutEnabled ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: { timeoutMs: AFK_MS, warnMs: AFK_WARN_MS } } : undefined,
       matchGroups,
+      matchInfo,
     });
 
     sockets.forEach((s, i) => {
@@ -186,7 +206,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
   // direct grep before this change, not assumed) — required for the
   // hosted:*_request bridge below to have anything to call.
   const matchmaker = new GroupMatchmaker(
-    (_game: string, matchGroups: MatchGroup[], _config: any) => {
+    (_game: string, matchGroups: MatchGroup[], _config: any, info?: MatchStartInfo) => {
       const { players, sockets, groups } = buildMatchPayload(matchGroups, ns);
       // 🐛 Real gap fixed here: the previous version never extracted
       // sessionId at all, so hosted chkobe matches never got session-
@@ -194,7 +214,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
       // no-op on undefined sessionId — not a crash, just missing
       // bookkeeping). Matches checkers'/ludo's exact extraction.
       const sessionId = matchGroups[0]?.players[0]?.sessionId ?? matchGroups[1]?.players[0]?.sessionId;
-      startGame({ players, sockets, groups, sessionId, afkTimeoutEnabled: true, matchGroups });
+      startGame({ players, sockets, groups, sessionId, afkTimeoutEnabled: true, matchGroups, matchInfo: info });
     },
     ns,
   );
@@ -231,7 +251,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     const pool = matchmaker.getPool(GAME, tenantId, config);
     const groups = pool.filter((g) => groupIds.includes(g.id));
     if (groups.length < config.minGroups) { callback(null); return; }
-    matchmaker.startMatch(GAME, tenantId, groups, config);
+    matchmaker.startMatch(GAME, tenantId, groups, config, { origin: 'hosted_rest' });
     callback({ groupCount: groups.length });
   });
 
@@ -411,6 +431,13 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
      * versions, for a tenant connected via its own socket rather than
      * REST. Mirrors checkers'/fight-arena's own inline copies exactly.
      */
+    /**
+     * ⚠️ USE AT YOUR OWN RISK. Supported, not deprecated, but these two events trust the client. The ids in `playerIds` are
+     * NOT compared with the caller, so any connected player can name any other connected, free player into a match. Players
+     * already in a room, the public queue or a hosted group are refused (see GroupMatchmaker.busyReason). With a live backend,
+     * prefer the REST routes: the API key proves who is asking. A match started this way says so in its `match.started`
+     * webhook (`origin: 'hosted_socket'`, `initiatedBy`), and the tenant can stop it with POST /v1/rooms/:roomId/abort.
+     */
     socket.on('hosted:submit_group', (data: { playerIds: string[] }) => {
       const session = requireSession(socket);
       const config = session?.matchConfig ?? getMatchConfig(GAME);
@@ -444,7 +471,10 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
         socket.emit('error', { message: 'Not enough groups to start match', code: 'NOT_ENOUGH_GROUPS' });
         return;
       }
-      matchmaker.startMatch(GAME, tenantId, groups, config);
+      matchmaker.startMatch(GAME, tenantId, groups, config, {
+        origin: 'hosted_socket',
+        ...(session?.playerId ? { initiatedBy: { playerId: session.playerId, sessionId: session.sessionId } } : {}),
+      });
       socket.emit('hosted:match_started', { groupCount: groups.length });
     });
 
@@ -502,8 +532,11 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
 
       const gd = room.gameData as ChkobeGameData;
       if (!ownsSeat(socket, room, data.playerId)) { socket.emit('error', { message: 'Not your seat' }); return; }
+      const pileBefore = gd.engine.getState().discardPile.length;
       const result = gd.engine.drawCards(data.playerId);
       if (typeof result === 'string') { socket.emit('error', { message: result }); return; }
+      const afterDraw = gd.engine.getState();
+      logAction(gd, { type: 'draw', playerId: data.playerId, count: result.drawn.length, reshuffled: afterDraw.discardPile.length < pileBefore, deckCount: afterDraw.deck.length });
 
       gd.gameState = gd.engine.getState();
       gameStateManager.updateGameState(data.roomId, gd, { type: 'draw', playerId: data.playerId });

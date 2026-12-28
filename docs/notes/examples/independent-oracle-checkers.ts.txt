@@ -1,0 +1,89 @@
+/**
+ * Independent check of @beta-gamer/checkers: my own move generator, written from the README rules only (not from game.ts),
+ * compared with the package's legalMoves at every ply of seeded random games. Plus invariants on every applied move.
+ */
+import { initialState, legalMoves, applyMove, status, toView, fromView } from 'C:/Users/Ado Daniel NJ/Documents/GitHub/bhetagamer-api/packages/checkers/src/index';
+import type { CkState, Cell } from 'C:/Users/Ado Daniel NJ/Documents/GitHub/bhetagamer-api/packages/checkers/src/index';
+
+function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+type M = { from: number; to: number; caps: number[] };
+const key = (m: M) => `${m.from}>${m.to}|${[...m.caps].sort((a, b) => a - b).join(',')}`;
+
+/** Mine: plain recursive jumps over a mutable copy. Captured pieces stay until the chain ends (README line). */
+function mine(s: CkState): M[] {
+  const sq = (r: number, c: number) => r * 8 + c;
+  const inside = (r: number, c: number) => r >= 0 && r < 8 && c >= 0 && c < 8;
+  const dirs = (p: NonNullable<Cell>) => (p.type === 'king' ? [[-1, -1], [-1, 1], [1, -1], [1, 1]] : p.player === 'red' ? [[-1, -1], [-1, 1]] : [[1, -1], [1, 1]]);
+  const crown = (pl: string) => (pl === 'red' ? 0 : 7);
+  const jumps: M[] = [];
+  for (let i = 0; i < 64; i++) {
+    const p = s.board[i]; if (!p || p.player !== s.turn) continue;
+    const go = (r: number, c: number, caps: number[], king: boolean) => {
+      let any = false;
+      const ds = king ? [[-1, -1], [-1, 1], [1, -1], [1, 1]] : dirs(p);
+      for (const [dr, dc] of ds) {
+        const mr = r + dr, mc = c + dc, lr = r + 2 * dr, lc = c + 2 * dc;
+        if (!inside(lr, lc)) continue;
+        const over = s.board[sq(mr, mc)];
+        if (!over || over.player === p.player || caps.includes(sq(mr, mc))) continue;
+        const land = s.board[sq(lr, lc)];
+        if (land !== null && sq(lr, lc) !== i) continue; // origin counts as empty
+        const nk = king || lr === crown(p.player);
+        const ncaps = [...caps, sq(mr, mc)];
+        any = true;
+        if (!king && lr === crown(p.player)) jumps.push({ from: i, to: sq(lr, lc), caps: ncaps }); // a man that crowns stops
+        else go(lr, lc, ncaps, nk && king);
+      }
+      if (!any && caps.length > 0) jumps.push({ from: i, to: sq(r, c), caps });
+    };
+    go(Math.floor(i / 8), i % 8, [], p.type === 'king');
+  }
+  if (jumps.length) return jumps;
+  const quiet: M[] = [];
+  for (let i = 0; i < 64; i++) {
+    const p = s.board[i]; if (!p || p.player !== s.turn) continue;
+    for (const [dr, dc] of dirs(p)) { const r = Math.floor(i / 8) + dr, c = (i % 8) + dc; if (inside(r, c) && s.board[sq(r, c)] === null) quiet.push({ from: i, to: sq(r, c), caps: [] }); }
+  }
+  return quiet;
+}
+
+const GAMES = Number(process.env.GAMES ?? 300);
+let plies = 0, mismatches = 0, invariantFails = 0, forgedAccepted = 0, wins = { red: 0, black: 0, draw: 0 };
+const notes: string[] = [];
+for (let seed = 1; seed <= GAMES; seed++) {
+  const r = rng(seed);
+  let s = initialState();
+  for (let ply = 0; ply < 400; ply++) {
+    const st = status(s);
+    const pk = legalMoves(s);
+    if (st.over) { if (pk.length) { invariantFails++; notes.push(`seed ${seed}: moves after game over`); } break; }
+    const a = pk.map((m) => key({ from: m.from, to: m.path[m.path.length - 1]!, caps: m.captures })).sort();
+    const b = mine(s).map(key).sort();
+    // my generator lists a chain once per route; the package does too, so compare as multisets of (from,to,caps) — dedupe both
+    const A = [...new Set(a)], B = [...new Set(b)];
+    plies++;
+    if (JSON.stringify(A) !== JSON.stringify(B)) { mismatches++; if (notes.length < 5) notes.push(`seed ${seed} ply ${ply}: package ${A.length} vs mine ${B.length}`); }
+    // invariants on a random legal move
+    const mv = pk[Math.floor(r() * pk.length)]!;
+    const anyCapture = pk.some((m) => m.captures.length > 0);
+    if (anyCapture && mv.captures.length === 0) { invariantFails++; notes.push('capture not forced'); }
+    const before = s.board.filter(Boolean).length;
+    const res = applyMove(s, mv);
+    if (!res.ok) { invariantFails++; notes.push(`legal move refused seed ${seed}`); break; }
+    const after = res.state.board.filter(Boolean).length;
+    if (before - after !== mv.captures.length) { invariantFails++; notes.push('piece count off'); }
+    // a forged capture list must never be accepted
+    if (mv.captures.length > 0) {
+      const forged = { ...mv, captures: [...mv.captures.slice(0, -1), (mv.captures[mv.captures.length - 1]! + 2) % 64] };
+      if (applyMove(s, forged).ok) forgedAccepted++;
+    }
+    // view transforms are inverses
+    for (let i = 0; i < 64; i += 9) if (fromView(toView(i, 'black'), 'black') !== i) { invariantFails++; }
+    s = res.state;
+    if (ply === 399) wins.draw++;
+  }
+  const end = status(s);
+  if (end.over) { if (end.winner) wins[end.winner]++; else wins.draw++; }
+}
+console.log(JSON.stringify({ GAMES, plies, mismatches, invariantFails, forgedAccepted, wins, notes }, null, 1));

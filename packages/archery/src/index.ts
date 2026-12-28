@@ -1,6 +1,8 @@
 export { createMatch, applyReady, applyShot, applyTimeout, removePlayer, status, toWire, fromWire, isArcheryState } from './match';
 export { generateScene } from './scene';
 export { simulateShot, suggestedAim, swayAt, residualFor, validateInput, ringFor, flight } from './physics';
+export { buildMatchRecord, compactState } from './record';
+export type { ArcheryAction, ArcheryMatchSetup, ArcheryMatchRecord, ArcheryRecordRejection, MatchRecordResult } from './record';
 export { Archery } from './archery';
 export type { ActionResult } from './archery';
 export {

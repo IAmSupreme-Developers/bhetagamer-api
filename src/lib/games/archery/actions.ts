@@ -5,9 +5,9 @@
  * gameData is plain JSON (the package's own state), so Redis rehydrate needs no revive step.
  */
 import {
-  applyReady, applyShot, applyTimeout, createMatch, fromWire, status, toWire,
+  RULES_VERSION, applyReady, applyShot, applyTimeout, buildMatchRecord, compactState, createMatch, fromWire, removePlayer, status, toWire,
 } from '@beta-gamer/archery';
-import type { ArcheryEvent, ArcheryState, ArcheryStatus, RejectReason, ShotInput } from '@beta-gamer/archery';
+import type { ArcheryAction, ArcheryEvent, ArcheryState, ArcheryStatus, RejectReason, ShotInput } from '@beta-gamer/archery';
 
 export type ActionOutcome =
   | { ok: true; state: ArcheryState; events: ArcheryEvent[] }
@@ -36,8 +36,8 @@ export function scoresOf(state: ArcheryState): Record<string, number> {
 }
 
 /** What a client (player or viewer) receives: the whole state is safe to share (no secret seed exists before a shot). */
-export function viewOf(state: ArcheryState): { state: ArcheryState; rules: ArcheryState['config']; totals: Record<string, number>; status: ArcheryStatus } {
-  return { state: toWire(state), rules: state.config, totals: scoresOf(state), status: status(state) };
+export function viewOf(state: ArcheryState): { state: ArcheryState; rules: ArcheryState['config']; totals: Record<string, number>; status: ArcheryStatus; rulesVersion: string } {
+  return { state: toWire(state), rules: state.config, totals: scoresOf(state), status: status(state), rulesVersion: RULES_VERSION };
 }
 
 export function revive(raw: unknown): ArcheryState | null { return fromWire(raw); }
@@ -78,4 +78,44 @@ export function nextTimer(state: ArcheryState): { kind: 'ready' | 'shot'; atMs: 
 export function gameOverInfo(state: ArcheryState): { winner: string | undefined; reason: string } {
   const reason = state.endReason === 'forfeit' ? 'forfeit' : state.endReason === 'safety' ? 'draw' : 'game_over';
   return { winner: state.winner ?? undefined, reason };
+}
+
+/** What a room keeps so the match can be recorded: how it started and every action in order. Plain JSON, so Redis keeps it. */
+export interface MatchLog {
+  setup?: { players: [string, string]; seed: number; nowMs: number; config: ArcheryState['config'] };
+  actions?: ArcheryAction[];
+}
+
+/** The setup to log for a match that has just been created (its first state). */
+export function setupOf(state: ArcheryState): NonNullable<MatchLog['setup']> {
+  return { players: [state.players[0], state.players[1]], seed: state.seed, nowMs: state.phaseSince, config: state.config };
+}
+
+export function logAction(gd: MatchLog, action: ArcheryAction): void {
+  (gd.actions ??= []).push(action);
+}
+
+/**
+ * A player left or resigned before the match ended: the opponent wins. Returns the finished state and logs the `leave`, or null when
+ * the match is already over (or the id is not in it) and there is nothing to do.
+ */
+export function leaveAction(gd: MatchLog & { match: ArcheryState }, playerId: string): ArcheryState | null {
+  const r = removePlayer(gd.match, playerId);
+  if (!r.ok) return null;
+  logAction(gd, { type: 'leave', playerId });
+  return r.state;
+}
+
+/**
+ * What the tenant is sent when a match ends: every action in order (`moves`), how the match started (`setup`), the final state
+ * without flight paths (`snapshot`) and the rules version, built by the rules package by replaying the actions so the two always
+ * agree. If the room has no log or the log is not a legal game, falls back to what the room holds.
+ */
+export function matchRecordOf(gd: MatchLog & { match: ArcheryState }): Record<string, unknown> {
+  if (gd.setup && gd.actions) {
+    const built = buildMatchRecord(gd.setup, gd.actions);
+    if (built.ok) return { moves: built.record.moves, setup: built.record.setup, snapshot: built.record.snapshot, rulesVersion: built.record.rulesVersion };
+    console.error(`[archery] the stored actions are not a legal game (${built.reason} at action ${built.at}); sending the room's own state`);
+  }
+  return { moves: gd.actions ?? [], ...(gd.setup ? { setup: gd.setup } : {}), snapshot: compactState(gd.match), rulesVersion: RULES_VERSION };
 }

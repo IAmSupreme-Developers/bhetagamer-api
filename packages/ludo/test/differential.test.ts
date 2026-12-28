@@ -7,7 +7,7 @@ import { applyRoll } from '../src/engine';
 import { RULE_CELLS, REAL_IMPL, addStats, newStats, playGame, MAX_STEPS } from './helpers/differential';
 import type { Stats } from './helpers/differential';
 
-const GAMES = Math.max(1, parseInt(process.env.LUDO_DIFF_GAMES || '500', 10) || 500);
+const GAMES = Math.max(1, parseInt(process.env.LUDO_DIFF_GAMES || '50', 10) || 50);
 const total: Stats = newStats();
 const seedLog: string[] = [];
 

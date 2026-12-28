@@ -1,0 +1,33 @@
+import { canPlay as NEW } from 'C:/Users/Ado Daniel NJ/Documents/GitHub/betagamer-bots/src/bots/chkobe/legality';
+import { canPlay as OLD } from './OldLegality';
+import { CHKOBE_RULES } from 'C:/Users/Ado Daniel NJ/Documents/GitHub/bhetagamer-api/packages/chkobe/src/index';
+
+const SUITS = ['hearts', 'diamonds', 'spades', 'clubs'] as const;
+const RANKS = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'] as const;
+const cards: any[] = [];
+for (const suit of SUITS) for (const rank of RANKS) cards.push({ id: `${rank}_${suit}`, rank, suit, isJoker: false });
+cards.push({ id: 'JOKER_red', rank: 'JOKER', suit: 'red', isJoker: true }, { id: 'JOKER_black', rank: 'JOKER', suit: 'black', isJoker: true });
+
+const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+const base = clone(CHKOBE_RULES) as any;
+const variants: Array<[string, any]> = [
+  ['shipped rules', base],
+  ['wild joker (the old behaviour)', { ...clone(base), specialCards: { ...clone(base).specialCards, JOKER: { ...clone(base).specialCards.JOKER, wild: true } } }],
+  ['rank-only matching', { ...clone(base), matchRules: { canMatchByRank: true, canMatchBySuit: false } }],
+  ['suit-only matching, no wild ranks', { ...clone(base), matchRules: { canMatchByRank: false, canMatchBySuit: true }, wildRanks: [] }],
+  ['stacking: 7 on 7 and joker, J counters, A passes', (() => { const r = clone(base); r.specialCards['7'] = { action: 'draw', amount: 2, stackable: true, stackableWith: ['7', 'JOKER'], counters: ['J'], passers: ['A'] }; r.specialCards['JOKER'] = { action: 'draw', amount: 4, wild: true, stackable: true, stackableWith: ['JOKER', '7'], counters: ['J'] }; return r; })()],
+];
+const states: any[] = [];
+for (const activeSuit of [null, ...SUITS]) for (const pendingPickup of [null, { total: 2, targetPlayerIndex: 1 }]) states.push({ activeSuit, pendingPickup });
+
+for (const [name, rules] of variants) {
+  let total = 0; const diffs: string[] = []; const kinds = new Set<string>();
+  for (const top of cards) for (const st of states) for (const card of cards) {
+    total++;
+    const o = OLD(card, top, st, rules), n = NEW(card, top, st, rules);
+    if (o !== n) { diffs.push(`${card.id} on ${top.id} ${JSON.stringify(st)} old=${o} new=${n}`); kinds.add(card.isJoker ? (top.isJoker ? 'joker on joker' : 'joker on a card') : (top.isJoker ? 'a card on a joker' : 'other')); }
+  }
+  console.log(`${name}: ${total} cases, ${diffs.length} differ ${[...kinds].join(' / ')}`);
+  for (const d of diffs.slice(0, 3)) console.log('   e.g.', d);
+  if ([...kinds].includes('other')) console.log('   !! a difference that is not about jokers');
+}
