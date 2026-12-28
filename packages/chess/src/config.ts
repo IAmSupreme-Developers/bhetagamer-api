@@ -7,7 +7,7 @@ export const DEFAULT_CONFIG: ChessConfig = {
   afkWarnMs: 60_000,
   afkTimeoutMs: 90_000,
   maxAutoMoves: 0,
-  repetition: false,
+  repetition: true,
 };
 
 /** Shortest and longest a tenant can set. The server cuts anything outside these. */
@@ -31,7 +31,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
  *   gameRules = {
  *     initialMs?, incrementMs?,            // the clock
  *     maxAutoMoves?,                        // automatic moves in a row before a forfeit (0 = forfeit at the AFK timeout)
- *     repetition?,                          // true = threefold repetition is a draw
+ *     repetition?,                          // threefold repetition is a draw (default true; false = never)
  *     afk?: { warnMs?, timeoutMs? },        // the AFK warning and timeout
  *   }
  *
@@ -47,7 +47,7 @@ export function resolveChessConfig(gameRules?: unknown, shared?: { timeoutMs?: u
   const initialMs = isNum(rules.initialMs) ? clamp(Math.round(rules.initialMs), B.initialMs[0], B.initialMs[1]) : d.initialMs;
   const incrementMs = isNum(rules.incrementMs) ? clamp(Math.round(rules.incrementMs), B.incrementMs[0], B.incrementMs[1]) : d.incrementMs;
   const maxAutoMoves = isNum(rules.maxAutoMoves) ? clamp(Math.round(rules.maxAutoMoves), B.maxAutoMoves[0], B.maxAutoMoves[1]) : d.maxAutoMoves;
-  const repetition = rules.repetition === true;
+  const repetition = typeof rules.repetition === 'boolean' ? rules.repetition : d.repetition;
 
   const sharedOk = !!shared && isNum(shared.timeoutMs) && isNum(shared.warnMs) && shared.timeoutMs > 0;
   const baseTimeout = sharedOk ? clamp(Math.round(shared!.timeoutMs as number), B.afkTimeoutMs[0], B.afkTimeoutMs[1]) : d.afkTimeoutMs;

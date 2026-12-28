@@ -41,7 +41,13 @@ export function playMove(
   const gameData = room.gameData as ChessGameData;
   const config: ChessConfig = gameData.config ?? DEFAULT_CONFIG;
 
-  const moved = tryMove(gameData.fen, input);
+  // Threefold repetition needs the moves played so far (a FEN alone cannot show that a position came up before), so they are passed in.
+  // A room without a log, or whose log does not lead to its position, is read from the FEN alone, as every room used to be.
+  const earlier = gameData.setup && gameData.actions
+    ? gameData.actions.filter((a): a is Extract<ChessAction, { type: 'move' }> => a.type === 'move').map((a) => a.move as string)
+    : undefined;
+  let moved = tryMove(gameData.fen, input, { earlier, repetition: config.repetition });
+  if (!moved.ok && moved.reason === 'bad_fen' && earlier) moved = tryMove(gameData.fen, input);
   if (!moved.ok) return { ok: false, error: 'Invalid move' };
 
   const now = Date.now();

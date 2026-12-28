@@ -16,7 +16,11 @@ interface ChessConfig {
      * 0 = no automatic move: the AFK timeout forfeits at once (today's behaviour).
      */
     maxAutoMoves: number;
-    /** Draw by threefold repetition. false = never claimed (today's behaviour: the server rebuilds the game from the FEN each move). */
+    /**
+     * Draw by threefold repetition (the third time the same position, with the same side to move and rights, has occurred). Default true since
+     * 0.2.0 (28 Dec 2026, owner's decision); false = never, which is how chess was served before: the server rebuilt the game from the FEN
+     * each move, so repetition could not be seen. Needs the earlier moves: see `tryMove`'s `earlier`.
+     */
     repetition: boolean;
 }
 type MoveInput = string | {
@@ -84,7 +88,7 @@ declare const CONFIG_BOUNDS: {
  *   gameRules = {
  *     initialMs?, incrementMs?,            // the clock
  *     maxAutoMoves?,                        // automatic moves in a row before a forfeit (0 = forfeit at the AFK timeout)
- *     repetition?,                          // true = threefold repetition is a draw
+ *     repetition?,                          // threefold repetition is a draw (default true; false = never)
  *     afk?: { warnMs?, timeoutMs? },        // the AFK warning and timeout
  *   }
  *
@@ -203,6 +207,6 @@ type MatchRecordResult = {
  */
 declare function buildMatchRecord(setup: ChessMatchSetup | undefined, moves: ReadonlyArray<ChessAction>): MatchRecordResult;
 
-declare const RULES_VERSION = "0.1.0";
+declare const RULES_VERSION = "0.2.0";
 
 export { CONFIG_BOUNDS, type ChessAction, type ChessConfig, type ChessMatchRecord, type ChessMatchSetup, type ChessMove, type ChessRecordRejection, type ChessResult, type ChessSnapshot, type Clocks, type Color, DEFAULT_CONFIG, type EndReason, type MatchRecordResult, type MoveInput, type MoveOutcome, type MoveRejection, RULES_VERSION, START_FEN, afterMove, autoMove, boardResult, buildMatchRecord, colorOf, flipSquare, legalMoves, other, replay, resolveChessConfig, startClocks, tryMove };

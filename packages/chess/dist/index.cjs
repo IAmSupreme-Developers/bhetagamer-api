@@ -9,7 +9,7 @@ var DEFAULT_CONFIG = {
   afkWarnMs: 6e4,
   afkTimeoutMs: 9e4,
   maxAutoMoves: 0,
-  repetition: false
+  repetition: true
 };
 var CONFIG_BOUNDS = {
   initialMs: [1e4, 108e5],
@@ -30,7 +30,7 @@ function resolveChessConfig(gameRules, shared) {
   const initialMs = isNum(rules.initialMs) ? clamp(Math.round(rules.initialMs), B.initialMs[0], B.initialMs[1]) : d.initialMs;
   const incrementMs = isNum(rules.incrementMs) ? clamp(Math.round(rules.incrementMs), B.incrementMs[0], B.incrementMs[1]) : d.incrementMs;
   const maxAutoMoves = isNum(rules.maxAutoMoves) ? clamp(Math.round(rules.maxAutoMoves), B.maxAutoMoves[0], B.maxAutoMoves[1]) : d.maxAutoMoves;
-  const repetition = rules.repetition === true;
+  const repetition = typeof rules.repetition === "boolean" ? rules.repetition : d.repetition;
   const sharedOk = !!shared && isNum(shared.timeoutMs) && isNum(shared.warnMs) && shared.timeoutMs > 0;
   const baseTimeout = sharedOk ? clamp(Math.round(shared.timeoutMs), B.afkTimeoutMs[0], B.afkTimeoutMs[1]) : d.afkTimeoutMs;
   const baseRatio = sharedOk ? clamp(shared.warnMs / shared.timeoutMs, 0.05, 0.95) : d.afkWarnMs / d.afkTimeoutMs;
@@ -139,7 +139,7 @@ function afterMove(clocks, mover, elapsedMs, config) {
 }
 
 // src/version.ts
-var RULES_VERSION = "0.1.0";
+var RULES_VERSION = "0.2.0";
 
 // src/record.ts
 var isNum2 = (v) => typeof v === "number" && Number.isFinite(v);

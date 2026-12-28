@@ -1,6 +1,6 @@
 {
   "name": "@beta-gamer/chess",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A thin, framework-free helper around chess.js for beta-gamer: move normalising, results, clocks, AFK limits and the match record. Shared by servers and any client.",
   "keywords": ["chess", "game", "rules", "chess.js", "beta-gamer"],
   "type": "module",

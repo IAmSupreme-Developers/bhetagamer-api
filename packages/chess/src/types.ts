@@ -15,7 +15,11 @@ export interface ChessConfig {
    * 0 = no automatic move: the AFK timeout forfeits at once (today's behaviour).
    */
   maxAutoMoves: number;
-  /** Draw by threefold repetition. false = never claimed (today's behaviour: the server rebuilds the game from the FEN each move). */
+  /**
+   * Draw by threefold repetition (the third time the same position, with the same side to move and rights, has occurred). Default true since
+   * 0.2.0 (28 Dec 2026, owner's decision); false = never, which is how chess was served before: the server rebuilt the game from the FEN
+   * each move, so repetition could not be seen. Needs the earlier moves: see `tryMove`'s `earlier`.
+   */
   repetition: boolean;
 }
 

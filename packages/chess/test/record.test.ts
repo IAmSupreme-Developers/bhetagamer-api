@@ -84,13 +84,16 @@ test('every way a match ends gives the winner and the reason the server uses', (
   assert.deepEqual(mateOnFlag.result, { winner: 'white', reason: 'timeout' });
 });
 
-test('repetition: only a draw when the match asks for it', () => {
+test('repetition: a draw by default (threefold), and never when the match turns it off', () => {
   const shuffle: ChessAction[] = ['Nf3', 'Nf6', 'Ng1', 'Ng8', 'Nf3', 'Nf6', 'Ng1', 'Ng8'].map((s) => ({ type: 'move', move: s, elapsedMs: 100 }));
-  const off = buildMatchRecord({}, shuffle);
+  const byDefault = buildMatchRecord({}, shuffle);
+  assert.ok(byDefault.ok);
+  assert.deepEqual(byDefault.ok && byDefault.record.snapshot.result, { winner: null, reason: 'draw' });
+  const off = buildMatchRecord({ config: { repetition: false } }, shuffle);
   assert.ok(off.ok && off.record.snapshot.result === null);
-  const on = buildMatchRecord({ config: { repetition: true } }, shuffle);
-  assert.ok(on.ok);
-  assert.deepEqual(on.ok && on.record.snapshot.result, { winner: null, reason: 'draw' });
+  // the move that makes the third occurrence is the last one the match accepts
+  const more = buildMatchRecord({}, [...shuffle, { type: 'move', move: 'Nf3', elapsedMs: 100 }]);
+  assert.deepEqual(more, { ok: false, reason: 'game_over', at: 8 });
 });
 
 test('an illegal action gives its reason and index; anything after the end is game_over; the null move is refused', () => {

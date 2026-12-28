@@ -340,6 +340,48 @@ test('record: a draw by agreement and a checkmate are recorded with their result
   assert.equal(data.result.pgn, over.pgn, 'and the webhook carries the same one');
 });
 
+const shuffle = ['Nf3', 'Nf6', 'Ng1', 'Ng8', 'Nf3', 'Nf6', 'Ng1', 'Ng8'];
+async function playShuffle(live: any, upTo: number) {
+  for (let i = 0; i < upTo; i++) {
+    move(i % 2 === 0 ? live.X : live.O, live.roomId, shuffle[i]!);
+    await nextCount(live.X, 'game:move:made', i + 1);
+  }
+}
+
+test('threefold repetition is a draw by default: the third time the starting position comes up the game ends, with the result and the record', async () => {
+  const live: any = await startQueued('rep1');
+  await playShuffle(live, 7);
+  assert.equal(live.X.log.some((m: any) => m.event === 'game:over'), false, 'two occurrences are not a draw');
+  move(live.O, live.roomId, 'Ng8');
+  const over = await live.X.next('game:over', 5000);
+  assert.deepEqual([over.winner, over.reason], [undefined, 'draw']);
+  const data = await waitEnded(live.roomId);
+  assert.equal(data.result.reason, 'draw');
+  assert.equal(data.result.winner, null);
+  assert.deepEqual(data.snapshot.result, { winner: null, reason: 'draw' });
+  assert.equal(data.moves.length, 8);
+  assert.ok(data.result.pgn.includes('4. Ng1 Ng8'), 'and the pgn holds all of it');
+});
+
+test('a tenant can turn repetition off: the same eight moves do not end the game', async () => {
+  const live: any = await startQueued('rep2', { repetition: false });
+  await playShuffle(live, 8);
+  await sleep(500);
+  assert.equal(live.X.log.some((m: any) => m.event === 'game:over'), false, 'no draw');
+  move(live.X, live.roomId, 'e4'); // and the game goes on
+  await nextCount(live.O, 'game:move:made', 9);
+});
+
+test('a room whose move log does not lead to its position is still playable (read from the FEN alone, as every room used to be)', async () => {
+  const live: any = await startQueued('rep3');
+  const { gameStateManager } = await import('../src/lib/game-engine-multi/GameStateManager');
+  const gd: any = gameStateManager.getRoom(live.roomId)!.gameData;
+  gd.actions = [{ type: 'move', move: 'd4', elapsedMs: 1 }]; // the log says one move was played; the position says none
+  move(live.X, live.roomId, 'e4');
+  const made = await nextCount(live.O, 'game:move:made', 1);
+  assert.equal(made.move.san, 'e4');
+});
+
 test('the null move is refused (the original handler let a player pass their turn with it)', async () => {
   const live: any = await startQueued('nul');
   live.X.log.length = 0;

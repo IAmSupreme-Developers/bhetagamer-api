@@ -57,7 +57,7 @@ test('refusals: illegal, junk, a bad position, and a game that is already over',
   assert.deepEqual(tryMove('rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3', 'a3'), { ok: false, reason: 'game_over' });
 });
 
-test('threefold repetition: ignored by default (the server\'s way), a draw when the match asks for it and passes the earlier moves', () => {
+test('threefold repetition: a draw when the match has it on (the default) AND passes the earlier moves; without them the position is read from the FEN alone and repetition cannot be seen', () => {
   const shuffle = ['Nf3', 'Nf6', 'Ng1', 'Ng8', 'Nf3', 'Nf6', 'Ng1'];
   let fen = START_FEN; const moves: string[] = [];
   for (const san of shuffle) { const r = tryMove(fen, san, { earlier: moves, repetition: true }); assert.ok(r.ok); fen = (r as { fen: string }).fen; moves.push(san); assert.equal((r as { result: unknown }).result, null); }

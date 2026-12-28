@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { CONFIG_BOUNDS, DEFAULT_CONFIG, resolveChessConfig } from '../src/index';
 import { lcg } from './helpers';
 
-test('the defaults are the numbers the server has always used (10 minutes, AFK warning at 60 s and forfeit at 90 s, no increment, no auto move)', () => {
-  assert.deepEqual(resolveChessConfig(), { initialMs: 600_000, incrementMs: 0, afkWarnMs: 60_000, afkTimeoutMs: 90_000, maxAutoMoves: 0, repetition: false });
+test('the defaults are the numbers the server has always used (10 minutes, AFK warning at 60 s and forfeit at 90 s, no increment, no auto move), and threefold repetition is a draw (on by default since 0.2.0)', () => {
+  assert.deepEqual(resolveChessConfig(), { initialMs: 600_000, incrementMs: 0, afkWarnMs: 60_000, afkTimeoutMs: 90_000, maxAutoMoves: 0, repetition: true });
   assert.deepEqual(resolveChessConfig(undefined), DEFAULT_CONFIG);
   assert.deepEqual(resolveChessConfig(null, null), DEFAULT_CONFIG);
 });
@@ -50,7 +50,10 @@ test('junk is ignored one field at a time and never throws', () => {
   }
   assert.equal(resolveChessConfig({ initialMs: 'soon', maxAutoMoves: 2 }).initialMs, DEFAULT_CONFIG.initialMs);
   assert.equal(resolveChessConfig({ initialMs: 'soon', maxAutoMoves: 2 }).maxAutoMoves, 2);
-  assert.equal(resolveChessConfig({ repetition: 'yes' }).repetition, false, 'only a real true turns it on');
+  assert.equal(resolveChessConfig({ repetition: 'no' }).repetition, true, 'only a real boolean changes it: junk keeps the default');
+  assert.equal(resolveChessConfig({ repetition: 0 }).repetition, true);
+  assert.equal(resolveChessConfig({ repetition: false }).repetition, false, 'a tenant can turn it off');
+  assert.equal(resolveChessConfig({ repetition: true }).repetition, true);
 });
 
 test('the config of a match is plain JSON and resolving a resolved config changes nothing', () => {

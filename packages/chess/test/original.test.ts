@@ -118,7 +118,7 @@ test('PINNED ORIGINAL ODDITIES (28 Dec 2026): the server\'s own `pgn` is only th
     fen = o.fen;
     assert.equal(o.end, null);
   }
-  // the package keeps this (repetition is off unless the match asks for it)
+  // reading a position from the FEN alone (no earlier moves) still cannot see it; since 0.2.0 the server passes the earlier moves instead
   const step = (f: string, san: string) => { const r = tryMove(f, san); if (!r.ok) throw new Error('x'); return r; };
   let f = START_FEN;
   for (let i = 0; i < 6; i++) for (const san of ['Nf3', 'Nf6', 'Ng1', 'Ng8']) f = step(f, san).fen;

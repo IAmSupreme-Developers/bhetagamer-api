@@ -17,7 +17,7 @@ resolveChessConfig({
   initialMs: 180_000,        // each side's clock (default 600000; 10 s to 3 h)
   incrementMs: 2_000,        // added after each move that does not flag (default 0)
   maxAutoMoves: 2,           // automatic moves in a row for an AFK player before they forfeit (default 0 = forfeit at the AFK timeout)
-  repetition: true,          // threefold repetition is a draw (default false)
+  repetition: false,         // threefold repetition is a draw (default true since 0.2.0; false = never)
   afk: { warnMs: 20_000, timeoutMs: 30_000 },   // default 60 s and 90 s
 });
 ```
