@@ -6,13 +6,13 @@ import { gameStateManager, Player } from '@/lib/game-engine-multi/GameStateManag
 import { GroupMatchmaker } from '@/lib/game-engine-multi/GroupMatchmakerV2';
 import { groupsFromPlayers } from '../../../games/shared/multi/group-utils';
 import { publicPlayers } from '../../shared/multi/seat-guards';
-import type { MatchConfig, MatchGroup } from '@/lib/gaas/types';
+import type { MatchConfig, MatchGroup, MatchStartInfo } from '@/lib/gaas/types';
+import { RULES_VERSION } from '@beta-gamer/chess';
 import { startMoveTimer } from '../timers';
+import { resolveRoomChessConfig } from '../config';
 import type { ChessGameData } from '../types';
 
 const DEFAULT_ELO = 1200;
-const CHESS_TIMER_MS = 600_000;
-const CHESS_AFK_TIMEOUT_SEC = 90;
 
 export const CHESS_MATCH_CONFIG: MatchConfig = {
   groupMinSize: 1,
@@ -33,6 +33,7 @@ export function startPvPGame(
   namespace: Namespace,
   groups?: string[][],
   matchGroups?: MatchGroup[],
+  matchInfo?: MatchStartInfo,
 ): void {
   const room = gameStateManager.createRoom('chess', player);
   gameStateManager.addPlayerToRoom(room.id, p2);
@@ -54,12 +55,16 @@ export function startPvPGame(
     for (const g of matchGroups) for (const p of g.players) if (p.sessionId) playerSessionIds[p.playerId] = p.sessionId;
   }
 
+  // The clock and the AFK limits of THIS match: the tenant's gameRules / afkConfig, bounded, else the numbers chess has always used.
+  const config = resolveRoomChessConfig([socket, opponentSocket]);
+
   const chess = new Chess();
   const gameData: ChessGameData = {
     fen: chess.fen(), pgn: chess.pgn(),
     isCheck: false, isCheckmate: false, isDraw: false, isStalemate: false,
-    playerTimers: { [player.id]: CHESS_TIMER_MS, [p2.id]: CHESS_TIMER_MS },
+    playerTimers: { [player.id]: config.initialMs, [p2.id]: config.initialMs },
     lastMoveTime: Date.now(), afkTimeoutEnabled, sessionId,
+    config, autoMoves: {}, setup: { players: [player.id, p2.id], config }, actions: [],
     ...(Object.keys(playerSessionIds).length ? { playerSessionIds } : {}),
   };
   gameStateManager.updateGameState(room.id, gameData);
@@ -67,7 +72,7 @@ export function startPvPGame(
   socket.join(room.id);
   opponentSocket?.join(room.id);
 
-  const base = { roomId: room.id, players: publicPlayers(room.players), fen: chess.fen(), currentTurn: room.currentTurn, playerTimers: gameData.playerTimers, afkTimeoutEnabled, afkTimeoutSeconds: CHESS_AFK_TIMEOUT_SEC };
+  const base = { roomId: room.id, players: publicPlayers(room.players), fen: chess.fen(), currentTurn: room.currentTurn, playerTimers: gameData.playerTimers, afkTimeoutEnabled, afkTimeoutSeconds: Math.round(config.afkTimeoutMs / 1000), rulesVersion: RULES_VERSION, config };
   socket.emit('game:started', { ...base, playerId: player.id, color: 'white' });
   opponentSocket?.emit('game:started', { ...base, playerId: p2.id, color: 'black' });
 
@@ -87,6 +92,9 @@ export function startPvPGame(
         matchId: room.id,
         startedAt: new Date(room.createdAt).toISOString(),
         sessionIds: Object.values(playerSessionIds),
+        // how the match was started: lets the tenant tell its own matches from ones somebody else started (see POST /v1/rooms/:roomId/abort)
+        ...(matchInfo ? { origin: matchInfo.origin } : {}),
+        ...(matchInfo?.initiatedBy ? { initiatedBy: matchInfo.initiatedBy } : {}),
         groups: matchGroups.map(g => ({
           groupId: g.id,
           players: g.players.map(p => ({ playerId: p.playerId, sessionId: p.sessionId, displayName: p.username })),

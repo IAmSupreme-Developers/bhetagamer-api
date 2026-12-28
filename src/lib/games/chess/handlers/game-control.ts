@@ -7,6 +7,7 @@ import { gameStateManager } from '@/lib/game-engine-multi/GameStateManager';
 import { GroupMatchmaker } from '@/lib/game-engine-multi/GroupMatchmakerV2';
 import { startMoveTimer } from '../timers';
 import { afkState } from '../timers';
+import { logAction } from '../record';
 import type { ChessGameData } from '../types';
 
 const RECONNECT_TIMEOUT_MS = 60_000;
@@ -23,6 +24,9 @@ export function registerGameControlHandlers(
     if (!room) return;
     const idx = room.players.findIndex(p => p.id === data.playerId);
     if (idx === -1) return;
+    // A resignation after the game has ended (or been stopped) must not end it a second time: without this a late resign reported
+    // `game.ended` twice.
+    if (room.state !== 'playing' && room.state !== 'paused') return;
     // Previously trusted data.playerId with no ownership check at all —
     // anyone who knew a roomId + playerId could resign on someone else's
     // behalf. Same guarantee game-move.ts already uses for moves.
@@ -31,6 +35,7 @@ export function registerGameControlHandlers(
       return;
     }
     const winner = room.players[idx === 0 ? 1 : 0];
+    logAction(room.gameData as ChessGameData, { type: 'resign', color: idx === 0 ? 'white' : 'black' });
     gameStateManager.endGame(data.roomId, winner.id);
     emitGameOver(data.roomId, { winner: winner.id, reason: 'resignation', pgn: (room.gameData as ChessGameData).pgn });
   });
@@ -63,6 +68,7 @@ export function registerGameControlHandlers(
     // "accept" and take their stake back.
     const problem = drawAcceptError((room.gameData as ChessGameData).drawOffer, seat.id, room.moveHistory.length);
     if (problem) { socket.emit('error', { message: problem }); return; }
+    logAction(room.gameData as ChessGameData, { type: 'draw' });
     gameStateManager.endGame(data.roomId);
     emitGameOver(data.roomId, { reason: 'draw by agreement', pgn: (room.gameData as ChessGameData).pgn });
   });

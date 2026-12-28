@@ -4,14 +4,17 @@ import { attachSessionAuth, requireSession } from '@/lib/socket/session-auth';
 import { gameStateManager, registerDisconnectForfeitHook } from '@/lib/game-engine-multi/GameStateManager';
 import { GroupMatchmaker } from '@/lib/game-engine-multi/GroupMatchmakerV2';
 import { markSessionEnded } from './session';
-import { clearMoveTimer } from './timers';
+import { clearMoveTimer, setAutoMoveHandler } from './timers';
+import { registerAbortHook } from '../shared/abort';
+import { playMove } from './play';
+import { autoMove } from '@beta-gamer/chess';
 import { buildMatchPayload, groupsFromPlayers } from '../shared/multi/group-utils';
 import { registerMatchmakingHandlers, startPvPGame, CHESS_MATCH_CONFIG } from './handlers/matchmaking';
 import { registerGameMoveHandler } from './handlers/game-move';
 import { registerGameControlHandlers } from './handlers/game-control';
 import type { ChessGameData } from './types';
 import type { Player } from '@/lib/game-engine-multi/GameStateManager';
-import type { MatchGroup } from '@/lib/gaas/types';
+import type { MatchGroup, MatchStartInfo } from '@/lib/gaas/types';
 import socketEventbus from '@/lib/socket/eventbus';
 import type { HostedRebalancePayload, HostedSubmitGroupPayload, HostedStartMatchPayload, HostedGetPoolPayload, HostedCreateTicketPayload, HostedAddPlayerPayload, HostedPromoteTicketPayload } from '@/lib/socket/eventbus';
 
@@ -45,8 +48,30 @@ export const initializeChessGameHandlers = (io: SocketIOServer) => {
     namespace.to(roomId).emit('game:over', { winner, reason: 'disconnect', fen });
   });
 
+  // The tenant stopped this match (POST /v1/rooms/:roomId/abort). No winner. The clock and AFK timers are cleared first, so nothing fires
+  // after the stop; the players are told with `game:over` (`reason: 'cancelled'`, the tenant's text as `abortReason`); the tenant's
+  // `game.ended` webhook carries the same text in result.finalState.
+  registerAbortHook(GAME, (roomId, { reason }) => {
+    const room = gameStateManager.getRoom(roomId);
+    const gd = room?.gameData as ChessGameData | undefined;
+    clearMoveTimer(roomId);
+    gameStateManager.endGame(roomId, undefined);
+    namespace.to(roomId).emit('game:over', { winner: undefined, reason: 'cancelled', abortReason: reason, fen: gd?.fen });
+    markSessionEnded(roomId, undefined, 'cancelled', gd?.pgn, gd?.fen, { abortReason: reason, abortedBy: 'tenant' });
+  });
+
+  // The AFK timeout of a match that allows automatic moves plays one for the player whose turn it is (see config.maxAutoMoves).
+  setAutoMoveHandler((roomId, playerId) => {
+    const room = gameStateManager.getRoom(roomId);
+    const gd = room?.gameData as ChessGameData | undefined;
+    if (!room || !gd) return false;
+    const san = autoMove(gd.fen, room.moveHistory.length);
+    if (!san) return false;
+    return playMove(namespace, emitGameOver, roomId, playerId, san, { auto: true }).ok;
+  });
+
   const matchmaker = new GroupMatchmaker(
-    (_game: string, matchGroups: MatchGroup[], _config: any) => {
+    (_game: string, matchGroups: MatchGroup[], _config: any, info?: MatchStartInfo) => {
       // Chess is always 1v1 — two groups of one player each
       // groups will be [['p1_id'], ['p2_id']]
       const { players, sockets, groups } = buildMatchPayload(matchGroups, namespace);
@@ -98,7 +123,7 @@ export const initializeChessGameHandlers = (io: SocketIOServer) => {
       }
 
       const sessionId = matchGroups[0]?.players[0]?.sessionId ?? matchGroups[1]?.players[0]?.sessionId;
-      startPvPGame(p1Socket, player1, player2, p2Socket, sessionId, true, namespace, groups, matchGroups);
+      startPvPGame(p1Socket, player1, player2, p2Socket, sessionId, true, namespace, groups, matchGroups, info);
     },
     namespace,
   );
@@ -136,7 +161,7 @@ export const initializeChessGameHandlers = (io: SocketIOServer) => {
     const pool = matchmaker.getPool(GAME, tenantId, config);
     const groups = pool.filter((g) => groupIds.includes(g.id));
     if (groups.length < config.minGroups) { callback(null); return; }
-    matchmaker.startMatch(GAME, tenantId, groups, config);
+    matchmaker.startMatch(GAME, tenantId, groups, config, { origin: 'hosted_rest' });
     callback({ groupCount: groups.length });
   });
 

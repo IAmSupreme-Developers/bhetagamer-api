@@ -1,13 +1,16 @@
 import { gameStateManager } from '@/lib/game-engine-multi/GameStateManager';
 import type { ChessGameData } from './types';
 import type { GameResult, GameResultGroup } from '../../gaas/types';
+import { matchRecordOf } from './record';
 
 export function markSessionEnded(
   roomId: string,
   winner: string | undefined,
   reason: string,
   pgn?: string,
-  fen?: string
+  fen?: string,
+  /** Free-form facts about the ending, kept on the result as `finalState` (a tenant stop: { abortReason, abortedBy }). */
+  extra?: Record<string, unknown>,
 ): void {
   const room = gameStateManager.getRoom(roomId);
   const gameData = room?.gameData as ChessGameData | undefined;
@@ -30,6 +33,10 @@ export function markSessionEnded(
     won: winner ? p.id === winner : false,
   }));
 
+  // The match record the tenant keeps: every action, the setup, the whole game's PGN and the final position (see record.ts).
+  let record: Record<string, unknown> | undefined;
+  try { record = gameData ? matchRecordOf(gameData, { winner, reason }) : undefined; } catch (err) { console.error('[chess] building the webhook record failed:', err); }
+
   const result: GameResult = {
     winnerGroupId: winner ?? undefined,
     reason: reason as GameResult['reason'],
@@ -37,13 +44,14 @@ export function markSessionEnded(
     groups,
     pgn,
     fen: fen ?? gameData?.fen,
+    ...(extra ? { finalState: extra } : {}),
     winner: winner ?? null,
   };
 
   import('../../gaas/service').then(({ endSession, getSessionById }) =>
     endSession(sessionId, 'chess', result)
       .then(() => import('../../gaas/events').then(({ dispatchWebhook }) =>
-        dispatchWebhook({ sessionId: sessionId!, game: 'chess', event: 'game.ended', extra: { matchId: roomId, sessionIds, result } })
+        dispatchWebhook({ sessionId: sessionId!, game: 'chess', event: 'game.ended', extra: { matchId: roomId, sessionIds, result, ...(record ?? {}) } })
       ))
       .then(() => getSessionById(sessionId, 'chess'))
       .then((session) => {

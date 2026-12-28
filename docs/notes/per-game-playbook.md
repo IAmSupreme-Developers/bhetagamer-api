@@ -23,7 +23,8 @@ this file is the checklist.
 | ludo | yes (private, not published) | yes | yes | yes | after publish | nothing to swap (bot has no rules) | yes (2 players) |
 | chkobe | yes (not published) | yes | yes | yes | after publish | done (needs publish to install) | yes (1v1) |
 | archery | yes (published 0.1.0) | yes | yes (1v1 only) | yes | new shot model written, not run on a phone | done and installed | yes (1v1) |
-| chess, pool, fight-arena, football | not started | | | | | | |
+| chess | yes, thin helper around chess.js (not published) | yes (REST only) | yes | yes | n/a (the app uses chess.js) | nothing to swap | see notes |
+| pool, fight-arena, football | not started | | | | | | |
 
 ## Step 0. Read-only review of the game and its package (always, before building)
 
@@ -150,6 +151,10 @@ The bots swap is part of every game and is never skipped or postponed. Write the
 - **pool, fight-arena, football**: realtime simulation loops; the abort hook must stop the loop (`roomRemovedHooks` / `onRoomRemoved` exist in
   GameStateManager for real-time games). Their records are not board games: decide what the record means before building (ask the owner then).
 - **ludo**: done 27 Dec 2026 with the owner's explicit go-ahead (it was another developer's; the owner picked it). Lesson: a timer that fires later (the winning move's delayed game over) can report a match twice after an abort: use a `reported` flag, NOT "room is finished" (resign finishes the room before it calls the game-over function).
+
+## Things to resolve per game (found while playing, not fixed yet; check each game when you get to it)
+
+- **An action sent while the room is paused is lost** (found in archery, 28 Dec 2026, and the owner believes it applies to all games). When a player's connection drops, the room is paused for up to 60 s. A move, ready or roll sent by the OTHER player in that window is refused with `Game not in progress` and is not queued: the player has to notice the notice and send it again (in archery the next step only started when the 10 s ready timeout fired). To decide with the owner per game: queue the action until the room resumes, or keep refusing but tell the player clearly in the app ("your opponent dropped, waiting for them") instead of a raw error. **Owner's decision (28 Dec 2026): for now, show a clear message, do not queue.** Archery's app does it: the hook listens to `player:disconnected` / `player:reconnected` (sent by the shared base handlers, so every game that uses `registerBaseHandlers` sends them), shows "Your opponent lost connection — waiting for them to come back…", and turns a raw `Game not in progress` into that sentence. Done for tictactoe, connect4 (both screens), checkers, ludo, chkobe and archery in the Katika app: the shared `hooks/useOpponentOffline.ts` plus `component/OpponentOfflineBanner.tsx` (one line in each game hook, one banner in each screen; archery has its own copy in its hook because it also rewrites the error text). A new game's app gets the same two lines. Not checked on a phone: the banner sits near the top; on the checkers screen it is drawn inside `GameLayout`, so its position there needs a look. Also check how each game's timers behave while paused (archery's wait and look again every 2 s; the others differ).
 
 ## Pitfalls already hit
 
