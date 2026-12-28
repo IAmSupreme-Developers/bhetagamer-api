@@ -139,7 +139,7 @@ function afterMove(clocks, mover, elapsedMs, config) {
 }
 
 // src/version.ts
-var RULES_VERSION = "0.2.0";
+var RULES_VERSION = "0.3.0";
 
 // src/record.ts
 var isNum2 = (v) => typeof v === "number" && Number.isFinite(v);
@@ -195,22 +195,177 @@ function buildMatchRecord(setup, moves) {
     record: { setup: { config }, moves: kept, snapshot: { fen: g.fen(), pgn: g.pgn(), moves: sans, clocks, result }, rulesVersion: RULES_VERSION }
   };
 }
+var CP_CLAMP = 1e3;
+var isNum3 = (v) => typeof v === "number" && Number.isFinite(v);
+var clamp2 = (n, lo, hi) => n < lo ? lo : n > hi ? hi : n;
+function toCp(e) {
+  if (!e || typeof e !== "object") return null;
+  if (isNum3(e.mate) && e.mate !== 0) return e.mate > 0 ? CP_CLAMP : -CP_CLAMP;
+  if (isNum3(e.cp)) return clamp2(e.cp, -CP_CLAMP, CP_CLAMP);
+  return null;
+}
+function winChance(cp) {
+  const c = clamp2(cp, -CP_CLAMP, CP_CLAMP);
+  return 50 + 50 * (2 / (1 + Math.exp(-368208e-8 * c)) - 1);
+}
+function moveAccuracy(lossPct) {
+  return clamp2(103.1668 * Math.exp(-0.04354 * lossPct) - 3.1669, 0, 100);
+}
+function labelFor(lossPct) {
+  if (lossPct <= 0.3) return "best";
+  if (lossPct <= 2) return "excellent";
+  if (lossPct <= 5) return "good";
+  if (lossPct <= 10) return "inaccuracy";
+  if (lossPct <= 20) return "mistake";
+  return "blunder";
+}
+function gradeFromAccuracy(accuracy) {
+  return accuracy < 50 ? 1 : accuracy < 65 ? 2 : accuracy < 78 ? 3 : accuracy < 90 ? 4 : 5;
+}
+function performanceFromAcpl(acpl) {
+  return Math.round(clamp2(3100 * Math.exp(-0.01 * acpl), 100, 3e3));
+}
+var stripMark = (san) => san.replace(/[+#?!]+$/g, "");
+function analysisPositions(moves) {
+  const g = new chess_js.Chess();
+  const out = [];
+  for (let i = 0; i <= moves.length; i++) {
+    out.push(positionOf(g, i));
+    if (i === moves.length) break;
+    try {
+      if (!g.move(moves[i])) return null;
+    } catch {
+      return null;
+    }
+  }
+  return out;
+}
+function positionOf(g, ply) {
+  const p = { fen: g.fen(), ply };
+  if (g.isCheckmate()) p.terminal = { cp: g.turn() === "w" ? -CP_CLAMP : CP_CLAMP };
+  else if (g.isStalemate() || g.isInsufficientMaterial() || g.isDrawByFiftyMoves()) p.terminal = { cp: 0 };
+  return p;
+}
+var emptyCounts = () => ({ best: 0, excellent: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 });
+function rateGame(moves, evals, extra = {}) {
+  var _a, _b;
+  if (!Array.isArray(moves) || moves.some((m) => typeof m !== "string")) return { ok: false, reason: "bad_moves" };
+  if (!Array.isArray(evals) || evals.length !== moves.length + 1) return { ok: false, reason: "bad_evals" };
+  const cps = [];
+  for (let i = 0; i < evals.length; i++) {
+    const c = toCp(evals[i]);
+    if (c === null) return { ok: false, reason: "bad_evals", at: i };
+    cps.push(c);
+  }
+  const g = new chess_js.Chess();
+  const rated = [];
+  for (let i = 0; i < moves.length; i++) {
+    const color = g.turn() === "w" ? "white" : "black";
+    let played;
+    try {
+      played = g.move(moves[i]);
+    } catch {
+      return { ok: false, reason: "illegal_move", at: i };
+    }
+    if (!played) return { ok: false, reason: "illegal_move", at: i };
+    const sign = color === "white" ? 1 : -1;
+    const lossCp = Math.max(0, sign * (cps[i] - cps[i + 1]));
+    const winBefore = winChance(sign * cps[i]);
+    const winAfter = winChance(sign * cps[i + 1]);
+    const lossPct = Math.max(0, winBefore - winAfter);
+    const best = evals[i].best;
+    const isBest = typeof best === "string" && stripMark(best) === stripMark(played.san);
+    const m = {
+      ply: i,
+      color,
+      san: played.san,
+      evalBefore: cps[i],
+      evalAfter: cps[i + 1],
+      lossCp,
+      winBefore,
+      winAfter,
+      lossPct,
+      label: isBest ? "best" : labelFor(lossPct),
+      accuracy: isBest ? 100 : moveAccuracy(lossPct)
+    };
+    if (typeof best === "string") m.best = best;
+    rated.push(m);
+  }
+  const report = {
+    moves: rated,
+    white: playerReport("white", rated, (_a = extra.avgMoveMs) == null ? void 0 : _a.white),
+    black: playerReport("black", rated, (_b = extra.avgMoveMs) == null ? void 0 : _b.black),
+    plies: moves.length
+  };
+  if (extra.result !== void 0) report.result = extra.result;
+  let swing;
+  for (const m of rated) {
+    const s = Math.abs(m.evalAfter - m.evalBefore);
+    if (s > 0 && (!swing || s > swing.swingCp)) swing = { ply: m.ply, san: m.san, swingCp: s };
+  }
+  if (swing) report.biggestSwing = swing;
+  return { ok: true, report };
+}
+function playerReport(color, all, avgMoveMs) {
+  const mine = all.filter((m) => m.color === color);
+  const counts = emptyCounts();
+  let loss = 0, acc = 0;
+  let worst;
+  for (const m of mine) {
+    counts[m.label]++;
+    loss += m.lossCp;
+    acc += m.accuracy;
+    if (m.lossPct > 0 && (!worst || m.lossPct > worst.lossPct)) worst = { ply: m.ply, san: m.san, lossPct: m.lossPct };
+  }
+  const n = mine.length;
+  const acpl = n ? loss / n : 0;
+  const accuracy = n ? acc / n : 100;
+  const r = { color, moves: n, acpl, accuracy, counts, grade: gradeFromAccuracy(accuracy), performanceRating: performanceFromAcpl(acpl) };
+  if (worst) r.worst = worst;
+  if (avgMoveMs !== void 0) r.avgMoveMs = avgMoveMs;
+  return r;
+}
+function rateMatchRecord(record, evals) {
+  const times = { white: [], black: [] };
+  let turn = "white";
+  for (const a of record.moves) {
+    if (a.type !== "move") continue;
+    times[turn].push(a.elapsedMs);
+    turn = turn === "white" ? "black" : "white";
+  }
+  const mean = (l) => l.length ? Math.round(l.reduce((s, v) => s + v, 0) / l.length) : void 0;
+  const avgMoveMs = {};
+  const w = mean(times.white), b = mean(times.black);
+  if (w !== void 0) avgMoveMs.white = w;
+  if (b !== void 0) avgMoveMs.black = b;
+  return rateGame(record.snapshot.moves, evals, { result: record.snapshot.result, avgMoveMs });
+}
 
 exports.CONFIG_BOUNDS = CONFIG_BOUNDS;
+exports.CP_CLAMP = CP_CLAMP;
 exports.DEFAULT_CONFIG = DEFAULT_CONFIG;
 exports.RULES_VERSION = RULES_VERSION;
 exports.START_FEN = START_FEN;
 exports.afterMove = afterMove;
+exports.analysisPositions = analysisPositions;
 exports.autoMove = autoMove;
 exports.boardResult = boardResult;
 exports.buildMatchRecord = buildMatchRecord;
 exports.colorOf = colorOf;
 exports.flipSquare = flipSquare;
+exports.gradeFromAccuracy = gradeFromAccuracy;
+exports.labelFor = labelFor;
 exports.legalMoves = legalMoves;
+exports.moveAccuracy = moveAccuracy;
 exports.other = other;
+exports.performanceFromAcpl = performanceFromAcpl;
+exports.rateGame = rateGame;
+exports.rateMatchRecord = rateMatchRecord;
 exports.replay = replay;
 exports.resolveChessConfig = resolveChessConfig;
 exports.startClocks = startClocks;
+exports.toCp = toCp;
 exports.tryMove = tryMove;
+exports.winChance = winChance;
 //# sourceMappingURL=index.cjs.map
 //# sourceMappingURL=index.cjs.map

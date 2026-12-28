@@ -28,6 +28,20 @@ Anything missing, not a number or out of range is ignored or cut to the bounds o
 
 `buildMatchRecord({ config }, actions)` where an action is `{ type: 'move', move, elapsedMs, auto? }`, `{ type: 'timeout' }`, `{ type: 'afk' }`, `{ type: 'resign', color }`, `{ type: 'draw' }` or `{ type: 'leave', color }`. It returns `{ ok: true, record: { setup, moves, snapshot, rulesVersion } }` or `{ ok: false, reason, at }` (`at` = index of the first action that is not legal). A move that flags the mover's clock loses on time even if it gives checkmate.
 
+## Game review (0.3.0)
+
+The package rates a finished game from engine evaluations. It has no engine of its own: an engine (Stockfish, in the bots service) is asked about each position and the answers come here.
+
+```ts
+const positions = analysisPositions(moves);          // SAN list -> one position per ply + the final one (a mated or drawn one carries its own evaluation)
+const evals = await evaluateEach(positions);          // yours: { cp } or { mate } from White's view, optionally { best: 'Nf3' }
+const out = rateGame(moves, evals);                   // or rateMatchRecord(record, evals) to bring the result and each side's time per move
+// out.report.moves[i]: { san, color, evalBefore, evalAfter, lossCp, lossPct, label, accuracy, best? }
+// out.report.white / .black: { acpl, accuracy, counts, grade 1-5, performanceRating, worst, avgMoveMs? }
+```
+
+Labels (by winning-chance points a move gave up): best (the engine's move, or up to 0.3), excellent (2), good (5), inaccuracy (10), mistake (20), blunder (more). Accuracy and the win-chance curve are Lichess's formulas; the grade scale is the same 1 to 5 the server's PlayerGrader uses. `performanceRating` is a rough, uncalibrated estimate from average centipawn loss: fine for comparing players, not a real Elo.
+
 ## Notes
 
 - A chess.js "null move" (`--`, or `null`) is not a chess move and is refused. (chess.js accepts it and passes the turn.)

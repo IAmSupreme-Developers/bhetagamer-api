@@ -207,6 +207,132 @@ type MatchRecordResult = {
  */
 declare function buildMatchRecord(setup: ChessMatchSetup | undefined, moves: ReadonlyArray<ChessAction>): MatchRecordResult;
 
-declare const RULES_VERSION = "0.2.0";
+/**
+ * Move ratings, the way a game review shows them: every move is compared with the best move in its position and called best, excellent,
+ * good, an inaccuracy, a mistake or a blunder, and each player gets an accuracy, an average centipawn loss, a grade and a performance rating.
+ *
+ * The package does the arithmetic only. An ENGINE (Stockfish, in the bots service) supplies one evaluation per position; this file turns the
+ * list of evaluations into ratings. It has no engine, no clock and no randomness, so the same evaluations always give the same report.
+ * It uses Math.exp/Math.log, which are not bit-identical across JS engines: reports are computed once on a server and stored, never
+ * replayed on a client to agree with it, so that is fine here (it is NOT fine for rules, which is why the other files avoid them).
+ */
+/** One position's evaluation, from WHITE's point of view. Give `cp` (centipawns, + is good for White) or `mate` (+n White mates in n, -n Black mates in n). `best` is the engine's best move there, in SAN. */
+interface EvalInput {
+    cp?: number;
+    mate?: number;
+    best?: string;
+}
+type MoveLabel = 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
+interface PositionToEvaluate {
+    /** The position before move `ply` (0-based); the last entry is the position after the final move. */
+    fen: string;
+    ply: number;
+    /** Set when the game is over on the board here (checkmate, stalemate, a drawn position): no engine needed, use this evaluation. */
+    terminal?: {
+        cp: number;
+    };
+}
+interface RatedMove {
+    ply: number;
+    color: Color;
+    san: string;
+    /** Evaluation (centipawns, White's view, clamped to +-1000) before and after the move. */
+    evalBefore: number;
+    evalAfter: number;
+    /** Centipawns the mover gave up (0 or more, a mate counts as 1000). */
+    lossCp: number;
+    /** The mover's winning chance (0 to 100) before and after, and what the move cost. */
+    winBefore: number;
+    winAfter: number;
+    lossPct: number;
+    label: MoveLabel;
+    /** 0 to 100, the move's accuracy. */
+    accuracy: number;
+    /** The engine's best move there (SAN), when it was given. */
+    best?: string;
+}
+interface PlayerReport {
+    color: Color;
+    moves: number;
+    /** Average centipawn loss per move. */
+    acpl: number;
+    /** 0 to 100. */
+    accuracy: number;
+    counts: Record<MoveLabel, number>;
+    /** 1 (beginner) to 5 (expert), the same scale the server's PlayerGrader uses. */
+    grade: number;
+    /** Elo-style number estimated from acpl. A rough, UNCALIBRATED curve (see performanceFromAcpl): fine to compare players, not to quote as a real rating. */
+    performanceRating: number;
+    /** The move that cost the most winning chance, if any move cost anything. */
+    worst?: {
+        ply: number;
+        san: string;
+        lossPct: number;
+    };
+    /** Mean time per move in ms (only from a match record). */
+    avgMoveMs?: number;
+}
+interface GameReport {
+    moves: RatedMove[];
+    white: PlayerReport;
+    black: PlayerReport;
+    plies: number;
+    /** Only from a match record. */
+    result?: ChessResult | null;
+    /** The ply after which the evaluation changed most (the turning point), if the game had any change. */
+    biggestSwing?: {
+        ply: number;
+        san: string;
+        swingCp: number;
+    };
+}
+type RateRejection = 'bad_moves' | 'bad_evals' | 'illegal_move';
+type RateOutcome = {
+    ok: true;
+    report: GameReport;
+} | {
+    ok: false;
+    reason: RateRejection;
+    at?: number;
+};
+/** Evaluations are cut to this many centipawns, so one mate or one huge swing cannot drown the rest of a game's average. */
+declare const CP_CLAMP = 1000;
+/** One evaluation as centipawns from White's view, clamped; null when it is not a usable evaluation. */
+declare function toCp(e: EvalInput | null | undefined): number | null;
+/** The chance (0 to 100) for the side the centipawn value favours, with the logistic curve Lichess uses (0 cp is 50). */
+declare function winChance(cp: number): number;
+/** Accuracy of one move from the winning chance it cost, on Lichess's curve: no loss is 100, and it falls quickly as the loss grows. */
+declare function moveAccuracy(lossPct: number): number;
+/** The label for a move that cost `lossPct` winning chance, unless it was the engine's own best move. */
+declare function labelFor(lossPct: number): MoveLabel;
+/** 1 to 5 from accuracy. */
+declare function gradeFromAccuracy(accuracy: number): number;
+/** Elo-style estimate from average centipawn loss: 3100 * e^(-0.01 * acpl), kept between 100 and 3000. A rough curve, not calibrated against real ratings. */
+declare function performanceFromAcpl(acpl: number): number;
+/**
+ * The positions an engine has to evaluate for a game: one before every move plus the final one (`moves.length + 1`). A position where the
+ * game is already over on the board carries its own evaluation (`terminal`), so the engine never has to be asked about it.
+ * Returns null if a move is not legal from the opening.
+ */
+declare function analysisPositions(moves: ReadonlyArray<string>): PositionToEvaluate[] | null;
+/**
+ * Rates a whole game. `moves` is the SAN list from the opening, `evals` one evaluation per position (`moves.length + 1`, in the order of
+ * analysisPositions; use each position's `terminal` where it has one). The first move that is not legal, or an evaluation that is missing or
+ * not a number, gives a rejection instead of a report.
+ */
+declare function rateGame(moves: ReadonlyArray<string>, evals: ReadonlyArray<EvalInput>, extra?: {
+    result?: ChessResult | null;
+    avgMoveMs?: {
+        white?: number;
+        black?: number;
+    };
+}): RateOutcome;
+/**
+ * Rates a finished match from its record (what buildMatchRecord returns): the moves come from the record's snapshot, the result and each
+ * side's mean time per move come with it. `evals` is as for rateGame.
+ */
+declare function rateMatchRecord(record: Pick<ChessMatchRecord, 'moves' | 'snapshot' | 'setup'>, evals: ReadonlyArray<EvalInput>): RateOutcome;
 
-export { CONFIG_BOUNDS, type ChessAction, type ChessConfig, type ChessMatchRecord, type ChessMatchSetup, type ChessMove, type ChessRecordRejection, type ChessResult, type ChessSnapshot, type Clocks, type Color, DEFAULT_CONFIG, type EndReason, type MatchRecordResult, type MoveInput, type MoveOutcome, type MoveRejection, RULES_VERSION, START_FEN, afterMove, autoMove, boardResult, buildMatchRecord, colorOf, flipSquare, legalMoves, other, replay, resolveChessConfig, startClocks, tryMove };
+declare const RULES_VERSION = "0.3.0";
+
+export { CONFIG_BOUNDS, CP_CLAMP, type ChessAction, type ChessConfig, type ChessMatchRecord, type ChessMatchSetup, type ChessMove, type ChessRecordRejection, type ChessResult, type ChessSnapshot, type Clocks, type Color, DEFAULT_CONFIG, type EndReason, type EvalInput, type GameReport, type MatchRecordResult, type MoveInput, type MoveLabel, type MoveOutcome, type MoveRejection, type PlayerReport, type PositionToEvaluate, RULES_VERSION, type RateOutcome, type RateRejection, type RatedMove, START_FEN, afterMove, analysisPositions, autoMove, boardResult, buildMatchRecord, colorOf, flipSquare, gradeFromAccuracy, labelFor, legalMoves, moveAccuracy, other, performanceFromAcpl, rateGame, rateMatchRecord, replay, resolveChessConfig, startClocks, toCp, tryMove, winChance };

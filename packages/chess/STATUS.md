@@ -1,6 +1,15 @@
 # @beta-gamer/chess: status
 
-Package version 0.2.0 (0.1.0 had repetition off by default). Written 28 Dec 2026. Same layout, scripts and vectors format as the sibling packages. `chess.js` is a peer dependency (the server and the app use 1.4.0).
+Package version 0.3.0 (0.3.0 adds game review, see below; 0.2.0 turned repetition on; 0.1.0 had it off). Written 28 Dec 2026. Same layout, scripts and vectors format as the sibling packages. `chess.js` is a peer dependency (the server and the app use 1.4.0).
+
+## Game review, added in 0.3.0 (29 Dec 2026; additive, nothing existing changed)
+
+`src/analysis.ts`: `analysisPositions`, `rateGame`, `rateMatchRecord` and the small pure helpers (`winChance`, `moveAccuracy`, `labelFor`, `gradeFromAccuracy`, `performanceFromAcpl`, `toCp`). It turns engine evaluations into per-move labels, each player's accuracy, average centipawn loss, grade 1 to 5 and performance rating, and match details (result, time per move, biggest swing). The engine is NOT in the package; the bots service runs Stockfish (`src/analysis/` in betagamer-bots, `POST /analysis/chess`).
+
+- Ran: `tsx --test test/*.test.ts` 66 pass (17 new in `test/analysis.test.ts`: curve values, label and grade boundaries, both colours, mate handling, best-move flag, rejections, match record, no mutation, a 40-game random property check); `tsc --noEmit` passes; `tsup` build (dist rebuilt); vectors regenerated (only `rulesVersion` changed, checked). Mutation check: 19 deliberate breaks, the first run left 4 alive (the best-move mark stripping, a zero swing, the grade-4 boundary, the evaluation-count check); tests were added and all 19 now fail the suite.
+- Uses `Math.exp`/`Math.log` (not bit-identical across JS engines). A report is computed once on a server and stored, never recomputed on a client to agree with it, so this is fine here; rules code still avoids them.
+- `performanceRating = 3100 * e^(-0.01 * acpl)` (kept 100 to 3000) is a rough curve and NOT calibrated against real ratings. Accuracy per move is Lichess's `103.1668 * e^(-0.04354 * loss) - 3.1669`, averaged (Lichess weights moves by volatility; this does not).
+- Not done: the platform calling the review after a match and storing it on the game record (see the bots service endpoint); other games' reviews; calibration of the rating curve.
 
 ## What it is, and what it is not
 
