@@ -40,6 +40,7 @@ function toRecord(r: Record<string, unknown>): GameRecord {
     moves:           r.moves as unknown[],
     result:          r.result as GameRecord['result'],
     playerGrades:    r.player_grades as Record<string, number> | undefined,
+    analysis:        r.analysis ?? undefined,
     usedForTraining: r.used_for_training as boolean,
     createdAt:       new Date(r.created_at as string),
   };
@@ -190,6 +191,28 @@ export async function savePlayerGrades(
     .update({ player_grades: grades })
     .eq('id', recordId);
   if (error) throw error;
+}
+
+export async function saveGameAnalysis(recordId: string, analysis: unknown): Promise<void> {
+  const { error } = await supabase
+    .from('game_records')
+    .update({ analysis })
+    .eq('id', recordId);
+  if (error) throw error;
+}
+
+/** The newest record of a session, for the tenant that owns it. */
+export async function getGameRecordBySession(tenantId: string, game: BotGameType, sessionId: string): Promise<GameRecord | null> {
+  const { data, error } = await supabase
+    .from('game_records')
+    .select()
+    .eq('tenant_id', tenantId)
+    .eq('game', game)
+    .eq('session_id', sessionId)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  return data && data.length ? toRecord(data[0]) : null;
 }
 
 /** Fetch untraining records for a tenant+game, up to limit */

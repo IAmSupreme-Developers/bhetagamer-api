@@ -336,6 +336,7 @@ create table game_records (
   moves               jsonb       not null,  -- full move list
   result              jsonb       not null,  -- { winner, reason, duration, moveCount }
   player_grades       jsonb,                 -- { "<playerId>": 1–5 }
+  analysis            jsonb,                 -- game review from the bots service (per-move ratings, accuracy...), chess only for now
   used_for_training   boolean     not null default false,
   created_at          timestamptz not null default now()
 );
