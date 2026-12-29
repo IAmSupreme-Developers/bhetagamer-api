@@ -294,6 +294,73 @@ type MatchRecordResult = {
  */
 declare function buildMatchRecord(setup: ChkobeMatchSetup, moves: ReadonlyArray<ChkobeAction>): MatchRecordResult;
 
+/**
+ * The cards a match kept secret while it was played: what each player was dealt and every card they took from the deck. The public record
+ * (buildMatchRecord) has only counts, on purpose, so it can be shown to anyone. A reveal is the other half. It is made by the server when a
+ * match ends and is meant for the tenant only, never for the table while the match is on, because it is exactly the hidden information.
+ *
+ * With a player's own reveal and the public record, that player's hand at every moment of the match can be rebuilt (handsOf), which is what a
+ * game review needs to say what they could have played. Nothing else is needed: a player only ever knew their own cards, so a fair review
+ * treats everyone else's as unknown. A tenant that wants to protect the other players' cards sends `revealFor(reveal, [playerId])`.
+ */
+interface ChkobeReveal {
+    /** Each player's cards right after the deal, by player id (as many cards as the setup's `handCount`). */
+    dealt: Record<string, Card[]>;
+    /**
+     * Cards taken from the deck, in the order it happened. `at` is the index in the record's `moves` of the `draw` or `penalty` action that took
+     * them; `cards` has exactly that action's `count` cards, in the order they were drawn.
+     */
+    drawn: Array<{
+        at: number;
+        playerId: string;
+        cards: Card[];
+    }>;
+}
+type RevealRejection = 'bad_reveal' | 'unknown_player' | 'wrong_hand_size' | 'bad_card' | 'duplicate_card' | 'card_on_table' | 'bad_draw' | 'missing_draw' | 'card_not_in_hand' | 'hand_count_mismatch';
+type RevealCheck = {
+    ok: true;
+} | {
+    ok: false;
+    reason: RevealRejection; /** Index in `moves` of the action where it broke (-1 when it is about the deal). */
+    at: number;
+    playerId?: string;
+};
+/** What a reveal is checked against: the record's start, its actions and (when known) the table at its end. */
+interface RevealRecord {
+    setup: {
+        table: ChkobeTable;
+    };
+    moves: ReadonlyArray<ChkobeAction>;
+    snapshot?: {
+        table: ChkobeTable;
+    };
+}
+/** True for one of the 54 cards of the deck, written exactly as the server writes it. */
+declare function isDeckCard(value: unknown): value is Card;
+/** A copy of the reveal with only these players' cards: what a tenant sends along when a player asks for a review of their own match. */
+declare function revealFor(reveal: ChkobeReveal, playerIds: ReadonlyArray<string>): ChkobeReveal;
+type HandsResult = {
+    ok: true; /** `hands[i]` is the player's hand just before action `i`; the last entry is the hand at the end. */
+    hands: Card[][];
+} | {
+    ok: false;
+    reason: RevealRejection;
+    at: number;
+    playerId: string;
+};
+/**
+ * One player's hand before each action of the record, rebuilt from their reveal: the cards they were dealt, plus the cards of each of their
+ * draws and penalties, minus each card they played. Refuses a reveal that does not fit the record (a card played that was not in the hand, a draw with
+ * the wrong number of cards, a missing draw, a card twice in one hand): the cards of a reveal must be the ones the record says were played.
+ * A player who was removed has an unchanged hand from then on (the record allows no action of theirs after it).
+ */
+declare function handsOf(record: RevealRecord, reveal: ChkobeReveal, playerId: string): HandsResult;
+/**
+ * Checks a reveal against the public record it belongs to: for every player in the reveal, the cards fit the record (see handsOf), no card sits in two revealed hands
+ * at the same moment, and the hand at the end has the size the final table says. The cards of players who are not in the reveal are not checked (they are unknown).
+ */
+declare function verifyReveal(record: RevealRecord, reveal: ChkobeReveal): RevealCheck;
+
 /** Shape check for a table that came from the network (the server's `publicState`). Does not check the rules. */
 declare function isChkobeTable(value: unknown): value is ChkobeTable;
 /**
@@ -341,6 +408,6 @@ declare function isTeamFinished(groups: string[][], playerId: string, finishedSe
  */
 declare function resolveWinnersByScore(groups: string[][], scoreOf: (playerId: string) => number): string[];
 
-declare const RULES_VERSION = "0.1.0";
+declare const RULES_VERSION = "0.2.0";
 
-export { CHKOBE_MAX_PLAYERS, CHKOBE_MIN_PLAYERS, CHKOBE_RULES, type Card, type CheckResult, Chkobe, type ChkobeAction, type ChkobeEvent, type ChkobeMatchRecord, type ChkobeMatchSetup, type ChkobeRecordRejection, type ChkobeRules, type ChkobeTable, type DrawOptions, type DrawPlan, type DrawRejectReason, type DrawResult, type MatchRecordResult, type PendingPickup, type Play, type PlayOptions, type PlayRejectReason, type PlayResult, type PublicPlayer, RULES_VERSION, type Rank, type SpecialCardRule, type Suit, type TurnDirection, type WinCondition, applyDraw, applyPenalty, applyPlay, buildMatchRecord, canPlay, cloneTable, declareCheck, drawPlan, isChkobeTable, isTeamFinished, legalPlays, mustDeclareCheck, playerTeam, removePlayer, resolveWinnersByScore, topCard };
+export { CHKOBE_MAX_PLAYERS, CHKOBE_MIN_PLAYERS, CHKOBE_RULES, type Card, type CheckResult, Chkobe, type ChkobeAction, type ChkobeEvent, type ChkobeMatchRecord, type ChkobeMatchSetup, type ChkobeRecordRejection, type ChkobeReveal, type ChkobeRules, type ChkobeTable, type DrawOptions, type DrawPlan, type DrawRejectReason, type DrawResult, type HandsResult, type MatchRecordResult, type PendingPickup, type Play, type PlayOptions, type PlayRejectReason, type PlayResult, type PublicPlayer, RULES_VERSION, type Rank, type RevealCheck, type RevealRecord, type RevealRejection, type SpecialCardRule, type Suit, type TurnDirection, type WinCondition, applyDraw, applyPenalty, applyPlay, buildMatchRecord, canPlay, cloneTable, declareCheck, drawPlan, handsOf, isChkobeTable, isDeckCard, isTeamFinished, legalPlays, mustDeclareCheck, playerTeam, removePlayer, resolveWinnersByScore, revealFor, topCard, verifyReveal };

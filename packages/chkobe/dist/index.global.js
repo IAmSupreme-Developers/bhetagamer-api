@@ -286,7 +286,7 @@ var BetaGamerChkobe = (function (exports) {
   }
 
   // src/version.ts
-  var RULES_VERSION = "0.1.0";
+  var RULES_VERSION = "0.2.0";
 
   // src/record.ts
   var clone = (value) => JSON.parse(JSON.stringify(value));
@@ -332,6 +332,105 @@ var BetaGamerChkobe = (function (exports) {
       }
     }
     return { ok: true, record: { setup: start, moves: kept, snapshot: { table, groups }, rulesVersion: RULES_VERSION } };
+  }
+
+  // src/reveal.ts
+  var SUITS = ["hearts", "diamonds", "spades", "clubs"];
+  var RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
+  function isDeckCard(value) {
+    if (typeof value !== "object" || value === null) return false;
+    const c = value;
+    if (c.isJoker === true) return c.rank === "JOKER" && (c.suit === "red" || c.suit === "black") && c.id === `JOKER_${c.suit}`;
+    return c.isJoker === false && typeof c.rank === "string" && RANKS.indexOf(c.rank) !== -1 && typeof c.suit === "string" && SUITS.indexOf(c.suit) !== -1 && c.id === `${c.rank}_${c.suit}`;
+  }
+  function revealFor(reveal, playerIds) {
+    const dealt = {};
+    for (const id of playerIds) if (Object.prototype.hasOwnProperty.call(reveal.dealt, id)) dealt[id] = reveal.dealt[id].map((c) => ({ ...c }));
+    return {
+      dealt,
+      drawn: reveal.drawn.filter((d) => playerIds.indexOf(d.playerId) !== -1).map((d) => ({ at: d.at, playerId: d.playerId, cards: d.cards.map((c) => ({ ...c })) }))
+    };
+  }
+  function handsOf(record, reveal, playerId) {
+    const fail = (reason, at) => ({ ok: false, reason, at, playerId });
+    if (!reveal || typeof reveal !== "object" || typeof reveal.dealt !== "object" || reveal.dealt === null || !Array.isArray(reveal.drawn)) return fail("bad_reveal", -1);
+    const seat = record.setup.table.players.find((p) => p.id === playerId);
+    if (!seat || !Object.prototype.hasOwnProperty.call(reveal.dealt, playerId)) return fail("unknown_player", -1);
+    const dealt = reveal.dealt[playerId];
+    if (!Array.isArray(dealt)) return fail("bad_reveal", -1);
+    if (dealt.length !== seat.handCount) return fail("wrong_hand_size", -1);
+    if (!dealt.every(isDeckCard)) return fail("bad_card", -1);
+    const ids = /* @__PURE__ */ new Set();
+    const table = new Set(record.setup.table.discardPile.map((c) => c.id));
+    for (const c of dealt) {
+      if (ids.has(c.id)) return fail("duplicate_card", -1);
+      if (table.has(c.id)) return fail("card_on_table", -1);
+      ids.add(c.id);
+    }
+    const byAction = /* @__PURE__ */ new Map();
+    for (const d of reveal.drawn) {
+      if (!d || typeof d !== "object" || d.playerId !== playerId) continue;
+      if (!Number.isInteger(d.at) || d.at < 0 || d.at >= record.moves.length || !Array.isArray(d.cards) || byAction.has(d.at)) return fail("bad_draw", Number.isInteger(d.at) ? d.at : -1);
+      byAction.set(d.at, d.cards);
+    }
+    let hand = dealt.map((c) => ({ ...c }));
+    const hands = [];
+    for (let i = 0; i < record.moves.length; i++) {
+      hands.push(hand.map((c) => ({ ...c })));
+      const a = record.moves[i];
+      if (a.playerId !== playerId) {
+        if (byAction.has(i)) return fail("bad_draw", i);
+        continue;
+      }
+      if (a.type === "play") {
+        const at = hand.findIndex((c) => c.id === a.card.id);
+        if (at === -1) return fail("card_not_in_hand", i);
+        hand = hand.slice(0, at).concat(hand.slice(at + 1));
+        if (byAction.has(i)) return fail("bad_draw", i);
+      } else if (a.type === "draw" || a.type === "penalty") {
+        const cards = byAction.get(i);
+        if (!cards) {
+          if (a.count === 0) continue;
+          return fail("missing_draw", i);
+        }
+        if (cards.length !== a.count) return fail("bad_draw", i);
+        if (!cards.every(isDeckCard)) return fail("bad_card", i);
+        for (const c of cards) if (hand.some((h) => h.id === c.id) || cards.filter((x) => x.id === c.id).length > 1) return fail("duplicate_card", i);
+        hand = hand.concat(cards.map((c) => ({ ...c })));
+      } else if (byAction.has(i)) {
+        return fail("bad_draw", i);
+      }
+    }
+    hands.push(hand.map((c) => ({ ...c })));
+    return { ok: true, hands };
+  }
+  function verifyReveal(record, reveal) {
+    if (!reveal || typeof reveal !== "object" || typeof reveal.dealt !== "object" || reveal.dealt === null || Array.isArray(reveal.dealt) || !Array.isArray(reveal.drawn)) return { ok: false, reason: "bad_reveal", at: -1 };
+    const players = Object.keys(reveal.dealt);
+    const known = new Set(record.setup.table.players.map((p) => p.id));
+    const all = [];
+    for (const id of players) {
+      if (!known.has(id)) return { ok: false, reason: "unknown_player", at: -1, playerId: id };
+      const r = handsOf(record, reveal, id);
+      if (!r.ok) return { ok: false, reason: r.reason, at: r.at, playerId: id };
+      all.push({ id, hands: r.hands });
+    }
+    for (const d of reveal.drawn) if (d && typeof d === "object" && typeof d.playerId === "string" && !Object.prototype.hasOwnProperty.call(reveal.dealt, d.playerId)) return { ok: false, reason: "unknown_player", at: Number.isInteger(d.at) ? d.at : -1, playerId: d.playerId };
+    for (let i = 0; i <= record.moves.length; i++) {
+      const seen = /* @__PURE__ */ new Map();
+      for (const p of all) for (const c of p.hands[i]) {
+        const other = seen.get(c.id);
+        if (other !== void 0 && other !== p.id) return { ok: false, reason: "duplicate_card", at: Math.min(i, Math.max(0, record.moves.length - 1)), playerId: p.id };
+        seen.set(c.id, p.id);
+      }
+    }
+    if (record.snapshot) {
+      for (const p of all) {
+        const end = record.snapshot.table.players.find((t) => t.id === p.id);
+        if (end && p.hands[record.moves.length].length !== end.handCount) return { ok: false, reason: "hand_count_mismatch", at: record.moves.length - 1, playerId: p.id };
+      }
+    }
+    return { ok: true };
   }
 
   // src/table.ts
@@ -419,14 +518,18 @@ var BetaGamerChkobe = (function (exports) {
   exports.cloneTable = cloneTable;
   exports.declareCheck = declareCheck;
   exports.drawPlan = drawPlan;
+  exports.handsOf = handsOf;
   exports.isChkobeTable = isChkobeTable;
+  exports.isDeckCard = isDeckCard;
   exports.isTeamFinished = isTeamFinished;
   exports.legalPlays = legalPlays;
   exports.mustDeclareCheck = mustDeclareCheck;
   exports.playerTeam = playerTeam;
   exports.removePlayer = removePlayer;
   exports.resolveWinnersByScore = resolveWinnersByScore;
+  exports.revealFor = revealFor;
   exports.topCard = topCard;
+  exports.verifyReveal = verifyReveal;
 
   return exports;
 
