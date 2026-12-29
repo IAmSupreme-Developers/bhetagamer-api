@@ -1,5 +1,5 @@
 /**
- * Game review on request. A tenant sends a finished game (chess, ludo or connect four) (the match record from its `game.ended` webhook, a plain list of moves, or a
+ * Game review on request. A tenant sends a finished game (chess, ludo, connect four or checkers) (the match record from its `game.ended` webhook, a plain list of moves, or a
  * PGN) and gets back the review: every move rated, each player's accuracy, grade and performance rating, and the match details. Nothing is
  * stored here and no event is sent; anyone can ask again for any game, old or new, by sending it again.
  *
@@ -14,6 +14,8 @@ import { buildMatchRecord as buildLudoRecord } from '@beta-gamer/ludo';
 import type { LudoAction, LudoMatchRecord, LudoMatchSetup } from '@beta-gamer/ludo';
 import { buildMatchRecord as buildConnect4Record } from '@beta-gamer/connect4';
 import type { C4Config } from '@beta-gamer/connect4';
+import { buildMatchRecord as buildCheckersRecord } from '@beta-gamer/checkers';
+import type { CkMove, LegacyMove } from '@beta-gamer/checkers';
 
 export const REVIEW_TIMEOUT_MS = 120_000;
 /** A ludo review plays thousands of imaginary games, so it is given longer. */
@@ -212,4 +214,49 @@ export async function runConnect4Review(
   const parsed = parseConnect4ReviewInput(body);
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return callService('/analysis/connect4', { record: parsed.record, ...(parsed.nodeBudget !== undefined ? { nodeBudget: parsed.nodeBudget } : {}) }, { timeoutMs: CONNECT4_REVIEW_TIMEOUT_MS, ...opts });
+}
+
+// ─── checkers ────────────────────────────────────────────────────────────────
+
+/** The most turns of a checkers game that is reviewed (the bots service has the same limit). */
+export const MAX_CHECKERS_MOVES = 400;
+export const MIN_CHECKERS_DEPTH = 2;
+export const MAX_CHECKERS_DEPTH = 9;
+/** A checkers review searches every position of the game, so it is given longer than a chess one. */
+export const CHECKERS_REVIEW_TIMEOUT_MS = 300_000;
+
+export type CheckersParsedInput = { ok: true; record: { moves: CkMove[] }; depth?: number } | { ok: false; error: string };
+
+/**
+ * Reads what a tenant sent for a checkers review: `moves` (the turns played, Red first, each as { from, path, captures } or the old { from, to, captures? }),
+ * or `record` (the match record from `game.ended`). The game is replayed here with @beta-gamer/checkers, so an illegal game is refused before any work is queued,
+ * and the service gets the turns in the package's own shape. `depth` (2 to 9 plies of look-ahead) is optional: deeper is slower.
+ */
+export function parseCheckersReviewInput(body: unknown): CheckersParsedInput {
+  if (!isObj(body)) return { ok: false, error: 'Send { record } or { moves: [...] }' };
+  const rec = body.record !== undefined ? body.record : body.moves !== undefined ? { moves: body.moves } : undefined;
+  if (!isObj(rec) || !Array.isArray(rec.moves)) return { ok: false, error: 'Send { record } or { moves: [...] }' };
+  if (rec.moves.length > MAX_CHECKERS_MOVES) return { ok: false, error: `a game over ${MAX_CHECKERS_MOVES} moves is not reviewed` };
+  if (rec.moves.length === 0) return { ok: false, error: 'moves is empty' };
+  if (rec.moves.some((m) => !isObj(m))) return { ok: false, error: 'each move must be an object' };
+  let built;
+  try {
+    built = buildCheckersRecord(rec.moves as Array<CkMove | LegacyMove>);
+  } catch {
+    return { ok: false, error: 'record is not a legal checkers game' };
+  }
+  if (!built.ok) return { ok: false, error: `record is not a legal checkers game (${built.reason} at move ${built.at})` };
+  const out: CheckersParsedInput = { ok: true, record: { moves: built.record.moves } };
+  if (typeof body.depth === 'number' && Number.isFinite(body.depth)) out.depth = Math.min(MAX_CHECKERS_DEPTH, Math.max(MIN_CHECKERS_DEPTH, Math.round(body.depth)));
+  return out;
+}
+
+/** Reviews a checkers game: parses what the tenant sent, then asks the bots service. */
+export async function runCheckersReview(
+  body: unknown,
+  opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<ReviewOutcome> {
+  const parsed = parseCheckersReviewInput(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return callService('/analysis/checkers', { record: parsed.record, ...(parsed.depth !== undefined ? { depth: parsed.depth } : {}) }, { timeoutMs: CHECKERS_REVIEW_TIMEOUT_MS, ...opts });
 }
