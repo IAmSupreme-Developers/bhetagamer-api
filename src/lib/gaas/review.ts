@@ -1,5 +1,5 @@
 /**
- * Game review on request. A tenant sends a finished game (chess, ludo, connect four, checkers or tic-tac-toe) (the match record from its `game.ended` webhook, a plain list of moves, or a
+ * Game review on request. A tenant sends a finished game (chess, ludo, connect four, checkers, tic-tac-toe or pool) (the match record from its `game.ended` webhook, a plain list of moves, or a
  * PGN) and gets back the review: every move rated, each player's accuracy, grade and performance rating, and the match details. Nothing is
  * stored here and no event is sent; anyone can ask again for any game, old or new, by sending it again.
  *
@@ -17,6 +17,8 @@ import type { C4Config } from '@beta-gamer/connect4';
 import { buildMatchRecord as buildCheckersRecord } from '@beta-gamer/checkers';
 import type { CkMove, LegacyMove } from '@beta-gamer/checkers';
 import { buildMatchRecord as buildTictactoeRecord } from '@beta-gamer/tictactoe';
+import { buildMatchRecord as buildPoolRecord } from '@beta-gamer/pool';
+import type { PoolAction, PoolConfig } from '@beta-gamer/pool';
 
 export const REVIEW_TIMEOUT_MS = 120_000;
 /** A ludo review plays thousands of imaginary games, so it is given longer. */
@@ -293,4 +295,49 @@ export async function runTictactoeReview(
   const parsed = parseTictactoeReviewInput(body);
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return callService('/analysis/tictactoe', { record: parsed.record }, { timeoutMs: REVIEW_TIMEOUT_MS, ...opts });
+}
+
+// ─── pool ────────────────────────────────────────────────────────────────────
+
+/** The most actions (shots, and the afk / resign / leave that ends a match) of a pool match that is reviewed (the bots service has the same limit). */
+export const MAX_POOL_ACTIONS = 300;
+export const MAX_POOL_RANDOM_SHOTS = 600;
+/** A pool review searches for a better shot in every position of the match, so it is given longer than a chess one. */
+export const POOL_REVIEW_TIMEOUT_MS = 300_000;
+
+export type PoolParsedInput = { ok: true; record: { setup: { config: PoolConfig }; moves: PoolAction[] }; randomShots?: number } | { ok: false; error: string };
+
+/**
+ * Reads what a tenant sent for a pool review: `moves` (the actions of the match: each shot with its player, power, rotation and, under ball in hand, its cue spot,
+ * plus the afk / resign / leave that ended it) with an optional `config` (the tenant's gameRules), or `record` (the match record from `game.ended`, whose setup gives the config).
+ * The match is replayed here with @beta-gamer/pool, so an illegal one is refused before any work is queued, and the service gets the config resolved and the actions as the package keeps them.
+ * `randomShots` (0 to 600, default 80) is optional: more makes the search better and the review slower.
+ */
+export function parsePoolReviewInput(body: unknown): PoolParsedInput {
+  if (!isObj(body)) return { ok: false, error: 'Send { record } or { moves: [action...] }' };
+  const rec = body.record !== undefined ? body.record : body.moves !== undefined ? { moves: body.moves, setup: { config: body.config } } : undefined;
+  if (!isObj(rec) || !Array.isArray(rec.moves)) return { ok: false, error: 'Send { record } or { moves: [action...] }' };
+  if (rec.moves.length > MAX_POOL_ACTIONS) return { ok: false, error: `a match over ${MAX_POOL_ACTIONS} actions is not reviewed` };
+  if (rec.moves.length === 0) return { ok: false, error: 'moves is empty' };
+  if (rec.moves.some((m) => !isObj(m))) return { ok: false, error: 'each action must be an object' };
+  let built;
+  try {
+    built = buildPoolRecord({ config: isObj(rec.setup) ? rec.setup.config : undefined }, rec.moves as unknown as PoolAction[]);
+  } catch {
+    return { ok: false, error: 'record is not a legal pool match' };
+  }
+  if (!built.ok) return { ok: false, error: `record is not a legal pool match (${built.reason} at action ${built.at})` };
+  const out: PoolParsedInput = { ok: true, record: { setup: built.record.setup, moves: built.record.moves } };
+  if (typeof body.randomShots === 'number' && Number.isFinite(body.randomShots)) out.randomShots = Math.min(MAX_POOL_RANDOM_SHOTS, Math.max(0, Math.round(body.randomShots)));
+  return out;
+}
+
+/** Reviews a pool match: parses what the tenant sent, then asks the bots service. */
+export async function runPoolReview(
+  body: unknown,
+  opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<ReviewOutcome> {
+  const parsed = parsePoolReviewInput(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return callService('/analysis/pool', { record: parsed.record, ...(parsed.randomShots !== undefined ? { randomShots: parsed.randomShots } : {}) }, { timeoutMs: POOL_REVIEW_TIMEOUT_MS, ...opts });
 }
