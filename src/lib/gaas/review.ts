@@ -1,5 +1,5 @@
 /**
- * Game review on request. A tenant sends a finished game (chess, ludo, connect four, checkers, tic-tac-toe or pool) (the match record from its `game.ended` webhook, a plain list of moves, or a
+ * Game review on request. A tenant sends a finished game (chess, ludo, connect four, checkers, tic-tac-toe, pool or archery) (the match record from its `game.ended` webhook, a plain list of moves, or a
  * PGN) and gets back the review: every move rated, each player's accuracy, grade and performance rating, and the match details. Nothing is
  * stored here and no event is sent; anyone can ask again for any game, old or new, by sending it again.
  *
@@ -19,6 +19,8 @@ import type { CkMove, LegacyMove } from '@beta-gamer/checkers';
 import { buildMatchRecord as buildTictactoeRecord } from '@beta-gamer/tictactoe';
 import { buildMatchRecord as buildPoolRecord } from '@beta-gamer/pool';
 import type { PoolAction, PoolConfig } from '@beta-gamer/pool';
+import { buildMatchRecord as buildArcheryRecord } from '@beta-gamer/archery';
+import type { ArcheryAction, ArcheryMatchRecord } from '@beta-gamer/archery';
 
 export const REVIEW_TIMEOUT_MS = 120_000;
 /** A ludo review plays thousands of imaginary games, so it is given longer. */
@@ -340,4 +342,44 @@ export async function runPoolReview(
   const parsed = parsePoolReviewInput(body);
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return callService('/analysis/pool', { record: parsed.record, ...(parsed.randomShots !== undefined ? { randomShots: parsed.randomShots } : {}) }, { timeoutMs: POOL_REVIEW_TIMEOUT_MS, ...opts });
+}
+
+// ─── archery ─────────────────────────────────────────────────────────────────
+
+/** The most actions (ready, shot, timeout, leave) of an archery match that is reviewed (the bots service has the same limit). */
+export const MAX_ARCHERY_ACTIONS = 400;
+
+export type ArcheryParsedInput = { ok: true; record: { setup: ArcheryMatchRecord['setup']; moves: ArcheryAction[] } } | { ok: false; error: string };
+
+/**
+ * Reads what a tenant sent for an archery review: `record` (the archery match record from `game.ended`, of which only `setup` and `moves` are read) or `setup`
+ * ({ players, seed, nowMs, config? }) with `moves` (every action in order, each shot with the secret seed the server picked, which is public once the shot is taken).
+ * The match is replayed here with @beta-gamer/archery, so an illegal one is refused before the service is asked, and the service gets the setup with its config resolved.
+ */
+export function parseArcheryReviewInput(body: unknown): ArcheryParsedInput {
+  const shape = 'Send { record } or { setup, moves }';
+  if (!isObj(body)) return { ok: false, error: shape };
+  const rec = body.record !== undefined ? body.record : body;
+  if (!isObj(rec) || !isObj(rec.setup) || !Array.isArray(rec.moves)) return { ok: false, error: shape };
+  if (rec.moves.length > MAX_ARCHERY_ACTIONS) return { ok: false, error: `a match over ${MAX_ARCHERY_ACTIONS} actions is not reviewed` };
+  if (rec.moves.length === 0) return { ok: false, error: 'moves is empty' };
+  if (rec.moves.some((m) => !isObj(m))) return { ok: false, error: 'each action must be an object' };
+  let built;
+  try {
+    built = buildArcheryRecord(rec.setup as unknown as Parameters<typeof buildArcheryRecord>[0], rec.moves as unknown as ArcheryAction[]);
+  } catch {
+    return { ok: false, error: 'record is not a legal archery match' };
+  }
+  if (!built.ok) return { ok: false, error: built.reason === 'bad_setup' ? 'setup is not valid (two different player ids, a whole-number seed and nowMs)' : `record is not a legal archery match (${built.reason} at action ${built.at})` };
+  return { ok: true, record: { setup: built.record.setup, moves: built.record.moves } };
+}
+
+/** Reviews an archery match: parses what the tenant sent, then asks the bots service. */
+export async function runArcheryReview(
+  body: unknown,
+  opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<ReviewOutcome> {
+  const parsed = parseArcheryReviewInput(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return callService('/analysis/archery', { record: parsed.record }, { timeoutMs: REVIEW_TIMEOUT_MS, ...opts });
 }
