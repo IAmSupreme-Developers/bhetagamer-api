@@ -1,16 +1,21 @@
 /**
- * Game review on request. A tenant sends a finished chess game (the match record from its `game.ended` webhook, a plain list of moves, or a
+ * Game review on request. A tenant sends a finished game (chess or ludo) (the match record from its `game.ended` webhook, a plain list of moves, or a
  * PGN) and gets back the review: every move rated, each player's accuracy, grade and performance rating, and the match details. Nothing is
  * stored here and no event is sent; anyone can ask again for any game, old or new, by sending it again.
  *
- * The rating maths is @beta-gamer/chess; the engine that evaluates the positions (Stockfish) runs in the bots service, whose address is
- * BOTS_SERVICE_URL (for example http://localhost:4100). Unset means reviews are off (the endpoint answers 503).
+ * The work is done by the bots service, whose address is BOTS_SERVICE_URL (for example http://localhost:4100): Stockfish and the rating maths
+ * of @beta-gamer/chess for chess, imaginary games played on the real rules of @beta-gamer/ludo for ludo. Unset means reviews are off (the
+ * endpoints answer 503).
  */
 import { Chess } from 'chess.js';
 import { buildMatchRecord } from '@beta-gamer/chess';
 import type { ChessAction, ChessMatchRecord } from '@beta-gamer/chess';
+import { buildMatchRecord as buildLudoRecord } from '@beta-gamer/ludo';
+import type { LudoAction, LudoMatchRecord, LudoMatchSetup } from '@beta-gamer/ludo';
 
 export const REVIEW_TIMEOUT_MS = 120_000;
+/** A ludo review plays thousands of imaginary games, so it is given longer. */
+export const LUDO_REVIEW_TIMEOUT_MS = 300_000;
 /** The longest game accepted, in plies (the bots service has the same limit). */
 export const MAX_REVIEW_PLIES = 400;
 /** The biggest request body parsed for a review, in characters of PGN. */
@@ -78,23 +83,20 @@ export function parseReviewInput(body: unknown): ParsedInput {
 
 export type ReviewOutcome = { status: number; body: unknown };
 
-/** Asks the bots service and maps its answer to an HTTP status and body for the tenant. Never throws. */
-export async function runReview(
-  body: unknown,
-  opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number } = {},
+/** Sends a payload to one of the bots service's review endpoints and maps its answer to an HTTP status and body for the tenant. Never throws. */
+async function callService(
+  path: string,
+  payload: unknown,
+  opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number },
 ): Promise<ReviewOutcome> {
-  const parsed = parseReviewInput(body);
-  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
-
   const url = opts.url === undefined ? reviewServiceUrl() : opts.url;
   if (!url) return { status: 503, body: { error: 'reviews_not_enabled' } };
-
   const fetchFn = opts.fetchFn ?? fetch;
   try {
-    const res = await fetchFn(`${url}/analysis/chess`, {
+    const res = await fetchFn(`${url}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...parsed.payload, ...(parsed.depth !== undefined ? { depth: parsed.depth } : {}) }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(opts.timeoutMs ?? REVIEW_TIMEOUT_MS),
     });
     const data = (await res.json().catch(() => null)) as { reason?: string } | null;
@@ -105,4 +107,57 @@ export async function runReview(
   } catch (err) {
     return (err as Error)?.name === 'TimeoutError' ? { status: 504, body: { error: 'timeout' } } : { status: 502, body: { error: 'unreachable' } };
   }
+}
+
+/** Reviews a chess game: parses what the tenant sent, then asks the bots service. */
+export async function runReview(
+  body: unknown,
+  opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<ReviewOutcome> {
+  const parsed = parseReviewInput(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return callService('/analysis/chess', { ...parsed.payload, ...(parsed.depth !== undefined ? { depth: parsed.depth } : {}) }, opts);
+}
+
+// ─── ludo ────────────────────────────────────────────────────────────────────
+
+/** The most actions (rolls, moves, removals) of a ludo game that is reviewed (the bots service has the same limit). */
+export const MAX_LUDO_ACTIONS = 3000;
+export const MIN_ROLLOUTS = 16;
+export const MAX_ROLLOUTS = 300;
+
+export type LudoParsedInput = { ok: true; record: LudoMatchRecord; rollouts?: number } | { ok: false; error: string };
+
+/**
+ * Reads what a tenant sent for a ludo review: `record` (the match record from `game.ended`) or `setup` + `moves`. The game is replayed here
+ * with @beta-gamer/ludo, so an illegal game is refused before any work is queued and the service only ever receives a checked record.
+ * `rollouts` (16 to 300) is optional: more is steadier and slower.
+ */
+export function parseLudoReviewInput(body: unknown): LudoParsedInput {
+  if (!isObj(body)) return { ok: false, error: 'Send { record } or { setup, moves }' };
+  const src = body.record !== undefined ? body.record : body.setup !== undefined || body.moves !== undefined ? { setup: body.setup, moves: body.moves } : undefined;
+  if (!isObj(src) || !isObj(src.setup) || !Array.isArray(src.moves)) return { ok: false, error: 'Send { record } or { setup: { players }, moves: [...] }' };
+  if (src.moves.length > MAX_LUDO_ACTIONS) return { ok: false, error: `a game over ${MAX_LUDO_ACTIONS} actions is not reviewed` };
+  if (src.moves.length === 0) return { ok: false, error: 'moves is empty' };
+  if (!Array.isArray(src.setup.players) || src.setup.players.some((p) => typeof p !== 'string')) return { ok: false, error: 'setup.players must be a list of player ids' };
+  let built;
+  try {
+    built = buildLudoRecord(src.setup as unknown as LudoMatchSetup, src.moves as LudoAction[]);
+  } catch {
+    return { ok: false, error: 'setup is not a valid ludo match' };
+  }
+  if (!built.ok) return { ok: false, error: `record is not a legal ludo match (${built.reason} at action ${built.at})` };
+  const out: LudoParsedInput = { ok: true, record: built.record };
+  if (typeof body.rollouts === 'number' && Number.isFinite(body.rollouts)) out.rollouts = Math.min(MAX_ROLLOUTS, Math.max(MIN_ROLLOUTS, Math.round(body.rollouts)));
+  return out;
+}
+
+/** Reviews a ludo game: parses what the tenant sent, then asks the bots service. */
+export async function runLudoReview(
+  body: unknown,
+  opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<ReviewOutcome> {
+  const parsed = parseLudoReviewInput(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return callService('/analysis/ludo', { record: parsed.record, ...(parsed.rollouts !== undefined ? { rollouts: parsed.rollouts } : {}) }, { timeoutMs: LUDO_REVIEW_TIMEOUT_MS, ...opts });
 }
