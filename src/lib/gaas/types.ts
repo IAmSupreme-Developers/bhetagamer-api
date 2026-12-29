@@ -190,8 +190,6 @@ export interface GameRecord {
   moves:            unknown[];   // game-native format
   result:           GameResult;
   playerGrades?:    Record<string, number>;  // playerId → 1–5
-  /** Game review (per-move ratings, accuracy, ...) from the bots service; set some time after the record, absent until then (chess only for now). */
-  analysis?:        unknown;
   usedForTraining:  boolean;
   createdAt:        Date;
 }

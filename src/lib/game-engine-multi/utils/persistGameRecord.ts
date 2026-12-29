@@ -35,11 +35,6 @@ export function persistGameRecord(input: RecordInput): void {
     // Trigger auto-retrain check for learned bots of this tenant+game
     const { checkAutoRetrain } = await import('../BotTrainer');
     checkAutoRetrain(input.tenantId, input.game).catch(() => {});
-
-    // Game review (chess): asked of the bots service and stored on the record when it answers. Never blocks or fails the save above.
-    const { reviewSavedRecord, requestChessReview } = await import('../../gaas/review');
-    const { saveGameAnalysis } = await import('../../gaas/bot-service');
-    reviewSavedRecord(record, { request: (moves) => requestChessReview(moves), save: saveGameAnalysis }).catch(() => {});
   }).catch((err) => {
     console.error('[persistGameRecord] failed:', err);
   });

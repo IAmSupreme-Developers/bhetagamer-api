@@ -1,22 +1,20 @@
 /**
- * Game review: after a chess match the platform asks the bots service (which runs Stockfish) to rate every move, and keeps the answer on the
- * game record. Nothing here ever throws or delays a match: a review that cannot be had (no service configured, service down, a game that is too
- * long) is logged and simply absent, and a tenant reading the record sees "pending" or "unavailable".
+ * Game review on request. A tenant sends a finished chess game (the match record from its `game.ended` webhook, a plain list of moves, or a
+ * PGN) and gets back the review: every move rated, each player's accuracy, grade and performance rating, and the match details. Nothing is
+ * stored here and no event is sent; anyone can ask again for any game, old or new, by sending it again.
  *
- * The service address is BOTS_SERVICE_URL (for example http://localhost:4100). Unset means reviews are off.
+ * The rating maths is @beta-gamer/chess; the engine that evaluates the positions (Stockfish) runs in the bots service, whose address is
+ * BOTS_SERVICE_URL (for example http://localhost:4100). Unset means reviews are off (the endpoint answers 503).
  */
-
-export type ReviewResult = { ok: true; report: unknown } | { ok: false; reason: string; status?: number };
-
-/** What a tenant sees when it asks for a record's review. */
-export type ReviewStatus =
-  | { status: 'ready'; review: unknown }
-  | { status: 'pending' }
-  | { status: 'unavailable'; reason: string };
+import { Chess } from 'chess.js';
+import { buildMatchRecord } from '@beta-gamer/chess';
+import type { ChessAction, ChessMatchRecord } from '@beta-gamer/chess';
 
 export const REVIEW_TIMEOUT_MS = 120_000;
-/** Games that get a review. Others are not supported by the bots service yet. */
-export const REVIEWED_GAMES: ReadonlyArray<string> = ['chess'];
+/** The longest game accepted, in plies (the bots service has the same limit). */
+export const MAX_REVIEW_PLIES = 400;
+/** The biggest request body parsed for a review, in characters of PGN. */
+export const MAX_PGN_CHARS = 20_000;
 
 const RESULT_TOKENS = /^(1-0|0-1|1\/2-1\/2|\*)$/;
 
@@ -25,7 +23,7 @@ export function reviewServiceUrl(env: Record<string, string | undefined> = proce
   return raw ? raw.replace(/\/+$/, '') : null;
 }
 
-/** The SAN moves of a stored chess record: strings only, with move numbers and result marks dropped. */
+/** A SAN list from loose input: strings only, with move numbers and result marks dropped. */
 export function sanMovesOf(moves: ReadonlyArray<unknown>): string[] {
   return moves
     .filter((m): m is string => typeof m === 'string')
@@ -33,57 +31,78 @@ export function sanMovesOf(moves: ReadonlyArray<unknown>): string[] {
     .filter((m) => m && !/^\d+\.+$/.test(m) && !RESULT_TOKENS.test(m));
 }
 
-/** Asks the bots service for a chess review. Never throws. */
-export async function requestChessReview(
-  moves: ReadonlyArray<unknown>,
+export type ReviewPayload = { moves: string[] } | { record: ChessMatchRecord };
+export type ParsedInput = { ok: true; payload: ReviewPayload; depth?: number } | { ok: false; error: string };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Reads what a tenant sent. Order of preference: `record` (a chess match record: it is replayed and checked here, so the result and times
+ * in the review are never taken on trust), then `moves` (SAN list), then `pgn`. `depth` is optional (the bots service bounds it).
+ */
+export function parseReviewInput(body: unknown): ParsedInput {
+  if (!isObj(body)) return { ok: false, error: 'Send { record }, { moves: [SAN...] } or { pgn }' };
+  const depth = typeof body.depth === 'number' && Number.isFinite(body.depth) ? body.depth : undefined;
+  const withDepth = (payload: ReviewPayload): ParsedInput => (depth === undefined ? { ok: true, payload } : { ok: true, payload, depth });
+
+  if (body.record !== undefined) {
+    const rec = body.record;
+    if (!isObj(rec) || !Array.isArray(rec.moves)) return { ok: false, error: 'record.moves must be the list of actions from the match record' };
+    if (rec.moves.length > MAX_REVIEW_PLIES * 3) return { ok: false, error: 'record is too long' };
+    const built = buildMatchRecord(isObj(rec.setup) ? { config: rec.setup.config } : undefined, rec.moves as ChessAction[]);
+    if (!built.ok) return { ok: false, error: `record is not a legal chess match (${built.reason} at action ${built.at})` };
+    return withDepth({ record: built.record });
+  }
+  if (body.moves !== undefined) {
+    if (!Array.isArray(body.moves)) return { ok: false, error: 'moves must be a list of SAN strings' };
+    const moves = sanMovesOf(body.moves);
+    if (moves.length === 0) return { ok: false, error: 'moves is empty' };
+    if (moves.length > MAX_REVIEW_PLIES) return { ok: false, error: `a game over ${MAX_REVIEW_PLIES} plies is not reviewed` };
+    return withDepth({ moves });
+  }
+  if (body.pgn !== undefined) {
+    if (typeof body.pgn !== 'string' || body.pgn.length > MAX_PGN_CHARS) return { ok: false, error: 'pgn must be text' };
+    try {
+      const g = new Chess();
+      g.loadPgn(body.pgn);
+      const moves = g.history();
+      if (moves.length === 0) return { ok: false, error: 'pgn has no moves' };
+      if (moves.length > MAX_REVIEW_PLIES) return { ok: false, error: `a game over ${MAX_REVIEW_PLIES} plies is not reviewed` };
+      return withDepth({ moves });
+    } catch {
+      return { ok: false, error: 'pgn could not be read' };
+    }
+  }
+  return { ok: false, error: 'Send { record }, { moves: [SAN...] } or { pgn }' };
+}
+
+export type ReviewOutcome = { status: number; body: unknown };
+
+/** Asks the bots service and maps its answer to an HTTP status and body for the tenant. Never throws. */
+export async function runReview(
+  body: unknown,
   opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number } = {},
-): Promise<ReviewResult> {
+): Promise<ReviewOutcome> {
+  const parsed = parseReviewInput(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+
   const url = opts.url === undefined ? reviewServiceUrl() : opts.url;
-  if (!url) return { ok: false, reason: 'not_configured' };
+  if (!url) return { status: 503, body: { error: 'reviews_not_enabled' } };
+
   const fetchFn = opts.fetchFn ?? fetch;
   try {
     const res = await fetchFn(`${url}/analysis/chess`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ moves: sanMovesOf(moves) }),
+      body: JSON.stringify({ ...parsed.payload, ...(parsed.depth !== undefined ? { depth: parsed.depth } : {}) }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? REVIEW_TIMEOUT_MS),
     });
-    const body = (await res.json().catch(() => null)) as { reason?: string } | null;
-    if (!res.ok) return { ok: false, reason: body?.reason ?? 'service_error', status: res.status };
-    if (!body || typeof body !== 'object') return { ok: false, reason: 'bad_response', status: res.status };
-    return { ok: true, report: body };
+    const data = (await res.json().catch(() => null)) as { reason?: string } | null;
+    if (res.ok) return data && typeof data === 'object' ? { status: 200, body: data } : { status: 502, body: { error: 'bad_response' } };
+    if (res.status === 429) return { status: 429, body: { error: 'busy', retry: true } };
+    if (res.status === 422) return { status: 422, body: { error: data?.reason ?? 'not_reviewable' } };
+    return { status: 502, body: { error: data?.reason ?? 'service_error' } };
   } catch (err) {
-    return { ok: false, reason: (err as Error)?.name === 'TimeoutError' ? 'timeout' : 'unreachable' };
+    return (err as Error)?.name === 'TimeoutError' ? { status: 504, body: { error: 'timeout' } } : { status: 502, body: { error: 'unreachable' } };
   }
-}
-
-/**
- * Reviews a saved record and stores the report. Dependencies are passed in so this can be tested without a database or a service.
- * Returns what happened; never throws.
- */
-export async function reviewSavedRecord(
-  record: { id: string; game: string; moves: ReadonlyArray<unknown> },
-  deps: { request: (moves: ReadonlyArray<unknown>) => Promise<ReviewResult>; save: (recordId: string, report: unknown) => Promise<void> },
-): Promise<'saved' | 'skipped' | 'failed'> {
-  if (!REVIEWED_GAMES.includes(record.game)) return 'skipped';
-  try {
-    const r = await deps.request(record.moves);
-    if (!r.ok) {
-      if (r.reason !== 'not_configured') console.warn(`[review] ${record.game} record ${record.id} not reviewed: ${r.reason}`);
-      return r.reason === 'not_configured' ? 'skipped' : 'failed';
-    }
-    await deps.save(record.id, r.report);
-    return 'saved';
-  } catch (err) {
-    console.error('[review] saving the review failed:', err);
-    return 'failed';
-  }
-}
-
-/** The answer for a tenant asking about a record: ready, still being made, or not going to exist. */
-export function reviewStatusOf(record: { game: string; analysis?: unknown }, serviceConfigured: boolean): ReviewStatus {
-  if (!REVIEWED_GAMES.includes(record.game)) return { status: 'unavailable', reason: 'game_not_supported' };
-  if (record.analysis !== undefined && record.analysis !== null) return { status: 'ready', review: record.analysis };
-  if (!serviceConfigured) return { status: 'unavailable', reason: 'reviews_not_enabled' };
-  return { status: 'pending' };
 }
