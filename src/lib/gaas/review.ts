@@ -1,5 +1,5 @@
 /**
- * Game review on request. A tenant sends a finished game (chess or ludo) (the match record from its `game.ended` webhook, a plain list of moves, or a
+ * Game review on request. A tenant sends a finished game (chess, ludo or connect four) (the match record from its `game.ended` webhook, a plain list of moves, or a
  * PGN) and gets back the review: every move rated, each player's accuracy, grade and performance rating, and the match details. Nothing is
  * stored here and no event is sent; anyone can ask again for any game, old or new, by sending it again.
  *
@@ -12,6 +12,8 @@ import { buildMatchRecord } from '@beta-gamer/chess';
 import type { ChessAction, ChessMatchRecord } from '@beta-gamer/chess';
 import { buildMatchRecord as buildLudoRecord } from '@beta-gamer/ludo';
 import type { LudoAction, LudoMatchRecord, LudoMatchSetup } from '@beta-gamer/ludo';
+import { buildMatchRecord as buildConnect4Record } from '@beta-gamer/connect4';
+import type { C4Config } from '@beta-gamer/connect4';
 
 export const REVIEW_TIMEOUT_MS = 120_000;
 /** A ludo review plays thousands of imaginary games, so it is given longer. */
@@ -160,4 +162,54 @@ export async function runLudoReview(
   const parsed = parseLudoReviewInput(body);
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return callService('/analysis/ludo', { record: parsed.record, ...(parsed.rollouts !== undefined ? { rollouts: parsed.rollouts } : {}) }, { timeoutMs: LUDO_REVIEW_TIMEOUT_MS, ...opts });
+}
+
+// ─── connect four ────────────────────────────────────────────────────────────
+
+/** The most moves of a connect-four game that is reviewed (the bots service has the same limit). */
+export const MAX_CONNECT4_MOVES = 400;
+export const MIN_NODE_BUDGET = 20_000;
+export const MAX_NODE_BUDGET = 5_000_000;
+/** A connect-four review solves positions exactly, so it is given longer than a chess one. */
+export const CONNECT4_REVIEW_TIMEOUT_MS = 300_000;
+
+export type Connect4ParsedInput = { ok: true; record: { moves: number[]; snapshot: { rows: number; cols: number; winLength: number } }; nodeBudget?: number } | { ok: false; error: string };
+
+/**
+ * Reads what a tenant sent for a connect-four review: `moves` (the columns dropped into, Red first) with an optional `config`
+ * { rows, cols, winLength } (standard 6 x 7, four in a row when left out), or `record` (the match record from `game.ended`, whose own snapshot
+ * gives the board). The game is replayed here with @beta-gamer/connect4, so an illegal game is refused before any work is queued.
+ * `nodeBudget` (20 000 to 5 000 000) is optional: a bigger one makes more of the early moves exact, and is slower.
+ */
+export function parseConnect4ReviewInput(body: unknown): Connect4ParsedInput {
+  if (!isObj(body)) return { ok: false, error: 'Send { record } or { moves: [column...] }' };
+  const rec = body.record !== undefined ? body.record : body.moves !== undefined ? { moves: body.moves, snapshot: body.config } : undefined;
+  if (!isObj(rec) || !Array.isArray(rec.moves)) return { ok: false, error: 'Send { record } or { moves: [column...] }' };
+  if (rec.moves.length > MAX_CONNECT4_MOVES) return { ok: false, error: `a game over ${MAX_CONNECT4_MOVES} moves is not reviewed` };
+  if (rec.moves.length === 0) return { ok: false, error: 'moves is empty' };
+  if (rec.moves.some((m) => typeof m !== 'number' || !Number.isInteger(m))) return { ok: false, error: 'moves must be whole column numbers' };
+  const board = isObj(rec.snapshot) ? rec.snapshot : {};
+  const config: C4Config = {};
+  for (const k of ['rows', 'cols', 'winLength'] as const) if (typeof board[k] === 'number') config[k] = board[k] as number;
+  let built;
+  try {
+    built = buildConnect4Record(rec.moves as number[], config);
+  } catch {
+    return { ok: false, error: 'config is not a valid board' };
+  }
+  if (!built.ok) return { ok: false, error: `record is not a legal connect-four game (${built.reason} at move ${built.at})` };
+  const snap = built.record.snapshot;
+  const out: Connect4ParsedInput = { ok: true, record: { moves: built.record.moves, snapshot: { rows: snap.rows, cols: snap.cols, winLength: snap.winLength } } };
+  if (typeof body.nodeBudget === 'number' && Number.isFinite(body.nodeBudget)) out.nodeBudget = Math.min(MAX_NODE_BUDGET, Math.max(MIN_NODE_BUDGET, Math.round(body.nodeBudget)));
+  return out;
+}
+
+/** Reviews a connect-four game: parses what the tenant sent, then asks the bots service. */
+export async function runConnect4Review(
+  body: unknown,
+  opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<ReviewOutcome> {
+  const parsed = parseConnect4ReviewInput(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return callService('/analysis/connect4', { record: parsed.record, ...(parsed.nodeBudget !== undefined ? { nodeBudget: parsed.nodeBudget } : {}) }, { timeoutMs: CONNECT4_REVIEW_TIMEOUT_MS, ...opts });
 }
