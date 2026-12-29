@@ -10,8 +10,9 @@ import { ChkobeEngine } from '../src/lib/games/chkobe/ChkobeEngine';
 import type { Card } from '../src/lib/games/chkobe/ChkobeEngine';
 import { CHKOBE_RULES } from '../src/lib/games/chkobe/rules';
 import { playStep } from '../src/lib/games/chkobe/play-step';
-import { matchRecordOf, publicTableOf, setupOf } from '../src/lib/games/chkobe/record';
-import { buildMatchRecord } from '@beta-gamer/chkobe';
+import { hiddenOf, logAction, matchRecordOf, publicTableOf, setupOf } from '../src/lib/games/chkobe/record';
+import { buildMatchRecord, handsOf, verifyReveal } from '@beta-gamer/chkobe';
+import { readFileSync } from 'node:fs';
 import { mulberry32, withRandom } from '../packages/chkobe/test/helpers';
 
 const c = (rank: string, suit: string): Card => ({ id: `${rank}_${suit}`, rank, suit, isJoker: false }) as Card;
@@ -158,7 +159,7 @@ test('validatePlay gives exactly the answer playCard gives, on 60 random games i
 /** Like room(), but the room also keeps the match log, as a started game does. */
 function loggedRoom(hands: { a: Card[]; b: Card[] }, top: Card) {
   const t = room(hands, top);
-  const log = { setup: setupOf(t.engine, [['a'], ['b']]), actions: [] as any[] };
+  const log = { setup: setupOf(t.engine, [['a'], ['b']]), actions: [] as any[], hidden: hiddenOf(t.engine) };
   Object.assign(t.gd, log);
   gameStateManager.setGameData(t.roomId, t.gd as any);
   return { ...t, log };
@@ -196,7 +197,8 @@ test('record: what the tenant is sent holds the played cards and counts, never a
   t.play('a', 'K_hearts'); t.play('b', 'K_spades');
   const sent: any = matchRecordOf(t.gd as any);
   assert.deepEqual(sent.moves.map((m: any) => m.type), ['play', 'play']);
-  const text = JSON.stringify(sent);
+  const { reveal: _kept, ...publicPart } = sent; // the secret cards travel next to the record, as `reveal` (tested below); the record itself stays public
+  const text = JSON.stringify(publicPart);
   for (const hidden of ['Q_clubs', '9_clubs', 'K_diamonds']) assert.equal(text.includes(hidden), false, `${hidden} is still in a hand`);
   assert.equal(/"hand"|"hands"/.test(text), false);
   assert.equal(sent.rulesVersion.length > 0, true);
@@ -216,4 +218,66 @@ test('record: a log that does not replay (a corrupt room) falls back to the publ
   const sent: any = matchRecordOf(t.gd as any);
   assert.deepEqual(sent.snapshot.table, publicTableOf(t.engine));
   assert.equal(sent.moves.length, 1, 'the stored actions still go out as they are');
+});
+
+// ── the secret cards travel next to the record, to the tenant only ───────────────────────────────────────────
+
+test('reveal: the dealt hands are taken at the start, and a draw and a penalty each keep the cards they took, tied to their action', () => {
+  const t = loggedRoom({ a: [c('K', 'hearts'), c('K', 'diamonds')], b: [c('K', 'spades'), c('9', 'diamonds'), c('9', 'clubs')] }, c('5', 'hearts'));
+  const dealt = JSON.parse(JSON.stringify((t.gd as any).hidden.dealt));
+  assert.deepEqual(Object.keys(dealt), ['a', 'b']);
+  assert.deepEqual(dealt.a.map((x: Card) => x.id), ['K_hearts', 'K_diamonds']);
+  t.play('a', 'K_hearts'); t.play('b', 'K_spades');
+  t.play('a', 'K_diamonds');                       // charges the penalty first
+  const penalty = t.log.actions.findIndex((a: any) => a.type === 'penalty');
+  const entry = (t.gd as any).hidden.drawn.find((d: any) => d.at === penalty);
+  assert.ok(entry && entry.playerId === 'a' && entry.cards.length === t.log.actions[penalty].count, 'the penalty card is kept, at the penalty action');
+  assert.deepEqual((t.gd as any).hidden.dealt, dealt, 'the dealt hands do not change as the match goes on');
+  // the record's reveal fits the record, and rebuilds a's real hand
+  const sent: any = matchRecordOf(t.gd as any);
+  assert.deepEqual(verifyReveal({ setup: sent.setup, moves: sent.moves, snapshot: sent.snapshot }, sent.reveal), { ok: true });
+  const hands = handsOf({ setup: sent.setup, moves: sent.moves }, sent.reveal, 'a');
+  assert.ok(hands.ok);
+  assert.deepEqual(hands.hands.at(-1)!.map((x) => x.id).sort(), t.engine.getState().players.find((p) => p.id === 'a')!.hand.map((x) => x.id).sort(), 'the hand rebuilt from the reveal is the engine\'s real hand');
+});
+
+test('reveal: a draw through the engine keeps exactly the cards that were drawn', () => {
+  const t = loggedRoom({ a: [c('K', 'hearts'), c('K', 'diamonds')], b: [c('9', 'spades'), c('9', 'diamonds'), c('9', 'clubs')] }, c('5', 'hearts'));
+  const drew = t.engine.drawCards('a');
+  assert.ok(typeof drew !== 'string');
+  if (typeof drew === 'string') return;
+  const st = t.engine.getState();
+  // the same call the handler makes: log the draw with the cards taken
+  logAction(t.gd as any, { type: 'draw', playerId: 'a', count: drew.drawn.length, reshuffled: false, deckCount: st.deck.length }, drew.drawn);
+  assert.deepEqual((t.gd as any).hidden.drawn, [{ at: 0, playerId: 'a', cards: drew.drawn }]);
+  const sent: any = matchRecordOf(t.gd as any);
+  assert.deepEqual(verifyReveal({ setup: sent.setup, moves: sent.moves, snapshot: sent.snapshot }, sent.reveal), { ok: true });
+  drew.drawn[0]!.rank = '2' as any; // a copy was kept: changing the engine's card later does not change the log
+  assert.notEqual((t.gd as any).hidden.drawn[0].cards[0].rank, '2');
+});
+
+test('reveal: a room with no kept cards sends the record without a reveal; cards that do not fit the record are dropped, not sent', () => {
+  const t = loggedRoom({ a: [c('K', 'hearts'), c('K', 'diamonds')], b: [c('K', 'spades'), c('Q', 'clubs'), c('9', 'clubs')] }, c('5', 'hearts'));
+  t.play('a', 'K_hearts'); t.play('b', 'K_spades');
+  const hidden = (t.gd as any).hidden;
+  delete (t.gd as any).hidden;
+  assert.equal('reveal' in (matchRecordOf(t.gd as any) as any), false, 'a room started before the cards were kept');
+  (t.gd as any).hidden = JSON.parse(JSON.stringify(hidden));
+  (t.gd as any).hidden.dealt.a[0] = c('A', 'clubs'); // a played K_hearts, which is no longer in the hand the room says it dealt
+  const sent: any = matchRecordOf(t.gd as any);
+  assert.equal('reveal' in sent, false, 'the record goes out without the cards that contradict it');
+  assert.equal(sent.moves.length, 2, 'the public record is still sent');
+});
+
+test('reveal: the reveal is sent as a copy, and the table is never sent it (the cards are read only in record.ts and the engine)', () => {
+  const t = loggedRoom({ a: [c('K', 'hearts'), c('K', 'diamonds')], b: [c('K', 'spades'), c('Q', 'clubs'), c('9', 'clubs')] }, c('5', 'hearts'));
+  const sent: any = matchRecordOf(t.gd as any);
+  sent.reveal.dealt.a[0].rank = 'X';
+  assert.notEqual((t.gd as any).hidden.dealt.a[0].rank, 'X');
+  const handlers = readFileSync(new URL('../src/lib/games/chkobe/socket-handlers.ts', import.meta.url), 'utf8');
+  const uses = handlers.split('\n').filter((l) => /\bhidden\b/.test(l) && !l.trim().startsWith('//'));
+  assert.equal(uses.length, 1, 'the handler only creates the kept cards when the room starts: ' + uses.join(' | '));
+  assert.match(uses[0]!, /hidden: hiddenOf\(engine\)/);
+  assert.match(handlers, /deckCount: afterDraw\.deck\.length \}, result\.drawn\);/, 'a draw keeps the cards it took');
+  assert.doesNotMatch(handlers, /\.emit\([^)]*hidden/);
 });

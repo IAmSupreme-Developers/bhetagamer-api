@@ -1,5 +1,5 @@
 /**
- * Game review on request. A tenant sends a finished game (chess, ludo, connect four, checkers, tic-tac-toe, pool or archery) (the match record from its `game.ended` webhook, a plain list of moves, or a
+ * Game review on request. A tenant sends a finished game (chess, ludo, connect four, checkers, tic-tac-toe, pool, archery or chkobe) (the match record from its `game.ended` webhook, a plain list of moves, or a
  * PGN) and gets back the review: every move rated, each player's accuracy, grade and performance rating, and the match details. Nothing is
  * stored here and no event is sent; anyone can ask again for any game, old or new, by sending it again.
  *
@@ -21,6 +21,8 @@ import { buildMatchRecord as buildPoolRecord } from '@beta-gamer/pool';
 import type { PoolAction, PoolConfig } from '@beta-gamer/pool';
 import { buildMatchRecord as buildArcheryRecord } from '@beta-gamer/archery';
 import type { ArcheryAction, ArcheryMatchRecord } from '@beta-gamer/archery';
+import { buildMatchRecord as buildChkobeRecord, revealFor, verifyReveal } from '@beta-gamer/chkobe';
+import type { ChkobeAction, ChkobeMatchSetup, ChkobeReveal } from '@beta-gamer/chkobe';
 
 export const REVIEW_TIMEOUT_MS = 120_000;
 /** A ludo review plays thousands of imaginary games, so it is given longer. */
@@ -382,4 +384,73 @@ export async function runArcheryReview(
   const parsed = parseArcheryReviewInput(body);
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return callService('/analysis/archery', { record: parsed.record }, { timeoutMs: REVIEW_TIMEOUT_MS, ...opts });
+}
+
+// ─── chkobe ──────────────────────────────────────────────────────────────────
+
+/** The most actions (plays, draws, penalties, check calls, leavers) of a chkobe match that is reviewed (the bots service has the same limit). */
+export const MAX_CHKOBE_ACTIONS = 800;
+export const MIN_CHKOBE_ROLLOUTS = 16;
+export const MAX_CHKOBE_ROLLOUTS = 300;
+/** A chkobe review plays imaginary games for every choice, so it is given longer than a chess one. */
+export const CHKOBE_REVIEW_TIMEOUT_MS = 300_000;
+
+type BuiltChkobe = Extract<ReturnType<typeof buildChkobeRecord>, { ok: true }>['record'];
+
+export type ChkobeParsedInput =
+  | { ok: true; record: { setup: BuiltChkobe['setup']; moves: ChkobeAction[] }; reveal: ChkobeReveal; playerId: string; rollouts?: number }
+  | { ok: false; error: string };
+
+/**
+ * Reads what a tenant sent for a chkobe review of ONE player's choices. A chkobe match record is public and has no hands, so the review also needs the cards that
+ * player held: the `reveal` the server sent with the record when the match ended (what each player was dealt and drew). The tenant sends `record` (or the record's
+ * `setup` and `moves` directly), the `reveal` (or the record's own `reveal`), and `playerId` (left out when the reveal holds only one player).
+ * The match is replayed here with @beta-gamer/chkobe and the reveal is checked against it (every card played must have been in the hand the reveal gives), so a wrong or
+ * invented hand is refused before any work is queued. Only the asked player's cards go on to the service: a review of one player never needs the others'.
+ */
+export function parseChkobeReviewInput(body: unknown): ChkobeParsedInput {
+  const shape = 'Send { record: { setup, moves }, reveal, playerId } (the record and reveal from the match\'s game.ended)';
+  if (!isObj(body)) return { ok: false, error: shape };
+  const rec = body.record !== undefined ? body.record : body;
+  if (!isObj(rec) || !isObj(rec.setup) || !Array.isArray(rec.moves)) return { ok: false, error: shape };
+  const reveal = body.reveal !== undefined ? body.reveal : rec.reveal;
+  if (!isObj(reveal) || !isObj(reveal.dealt) || !Array.isArray(reveal.drawn)) return { ok: false, error: 'reveal is missing: send the cards that came with the match (reveal)' };
+  if (rec.moves.length > MAX_CHKOBE_ACTIONS) return { ok: false, error: `a match over ${MAX_CHKOBE_ACTIONS} actions is not reviewed` };
+  if (rec.moves.length === 0) return { ok: false, error: 'moves is empty' };
+  if (rec.moves.some((m) => !isObj(m))) return { ok: false, error: 'each action must be an object' };
+  const ids = Object.keys(reveal.dealt);
+  const playerId = typeof body.playerId === 'string' ? body.playerId : ids.length === 1 ? ids[0] : undefined;
+  if (playerId === undefined) return { ok: false, error: 'say whose choices to review (playerId)' };
+  if (!Object.prototype.hasOwnProperty.call(reveal.dealt, playerId)) return { ok: false, error: 'the reveal has no cards for that player' };
+  let built;
+  try {
+    built = buildChkobeRecord(rec.setup as unknown as ChkobeMatchSetup, rec.moves as unknown as ChkobeAction[]);
+  } catch {
+    return { ok: false, error: 'record is not a legal chkobe match' };
+  }
+  if (!built.ok) return { ok: false, error: `record is not a legal chkobe match (${built.reason} at action ${built.at})` };
+  const checked = verifyReveal({ setup: built.record.setup, moves: built.record.moves, snapshot: built.record.snapshot }, reveal as unknown as ChkobeReveal);
+  if (!checked.ok) return { ok: false, error: `the cards do not fit the match (${checked.reason}${checked.at >= 0 ? ` at action ${checked.at}` : ''})` };
+  const out: ChkobeParsedInput = {
+    ok: true,
+    record: { setup: built.record.setup, moves: built.record.moves },
+    reveal: revealFor(reveal as unknown as ChkobeReveal, [playerId]),
+    playerId,
+  };
+  if (typeof body.rollouts === 'number' && Number.isFinite(body.rollouts)) out.rollouts = Math.min(MAX_CHKOBE_ROLLOUTS, Math.max(MIN_CHKOBE_ROLLOUTS, Math.round(body.rollouts)));
+  return out;
+}
+
+/** Reviews one player's choices in a chkobe match: parses and checks what the tenant sent, then asks the bots service. */
+export async function runChkobeReview(
+  body: unknown,
+  opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<ReviewOutcome> {
+  const parsed = parseChkobeReviewInput(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return callService(
+    '/analysis/chkobe',
+    { record: parsed.record, reveal: parsed.reveal, playerId: parsed.playerId, ...(parsed.rollouts !== undefined ? { rollouts: parsed.rollouts } : {}) },
+    { timeoutMs: CHKOBE_REVIEW_TIMEOUT_MS, ...opts },
+  );
 }

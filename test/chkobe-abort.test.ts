@@ -378,6 +378,15 @@ test('record: game.ended carries the public actions in order, the setup and the 
   const text = JSON.stringify({ moves: data.moves, setup: data.setup, snapshot: data.snapshot });
   for (const [, hand] of hands) for (const card of hand) assert.equal(text.includes(`"id":"${card.id}"`), false, `${card.id} is still in a hand, so it must not be in the record`);
   assert.equal(/"hand"|"hands"/.test(text), false);
+  // the secret cards travel next to the record (to the tenant only): they fit it, and give back each player's real hand
+  assert.ok(data.reveal, 'the cards each player was dealt and drew are sent with the record');
+  const rec = { setup: data.setup, moves: data.moves, snapshot: data.snapshot };
+  assert.deepEqual(pkg.verifyReveal(rec, data.reveal), { ok: true });
+  for (const [id, hand] of hands) {
+    const rebuilt = pkg.handsOf(rec, data.reveal, id);
+    assert.ok(rebuilt.ok, `${id}'s hand can be rebuilt`);
+    assert.deepEqual(rebuilt.hands[rebuilt.hands.length - 1].map((c: any) => c.id).sort(), hand.map((c: any) => c.id).sort(), `${id}'s hand rebuilt from the reveal is the hand they really held`);
+  }
 });
 
 test('record: a match with no actions sends an empty list and the table as dealt', async () => {

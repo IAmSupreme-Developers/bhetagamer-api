@@ -3,6 +3,7 @@ export {
   topCard, cloneTable,
 } from './game';
 export { buildMatchRecord } from './record';
+export { handsOf, isDeckCard, revealFor, verifyReveal } from './reveal';
 export { Chkobe, isChkobeTable } from './table';
 export { CHKOBE_RULES, CHKOBE_MIN_PLAYERS, CHKOBE_MAX_PLAYERS } from './rules';
 export { playerTeam, isTeamFinished, resolveWinnersByScore } from './teams';
@@ -13,3 +14,4 @@ export type {
   DrawRejectReason, DrawResult, DrawPlan, CheckResult, PlayOptions, DrawOptions,
 } from './types';
 export type { ChkobeAction, ChkobeMatchSetup, ChkobeMatchRecord, ChkobeRecordRejection, MatchRecordResult } from './record';
+export type { ChkobeReveal, HandsResult, RevealCheck, RevealRecord, RevealRejection } from './reveal';

@@ -71,6 +71,19 @@ There is also a chess.js-style class that holds one table: `new Chkobe(table)` w
 - **Play**: `{ playerId, card, declaredSuit? }`.
 - Results are `{ ok: true, table, events }` or `{ ok: false, reason }`. Functions never mutate their input.
 
+## The reveal (0.2.0)
+
+The match record (`buildMatchRecord`) has only public facts, so it can be shown to anyone. A match **reveal** is the other half: the cards each player was dealt and every card they drew, in order. The server makes it when a match ends and sends it to the tenant only (the `reveal` field of the `game.ended` record), never to the table while the match is on, because it is exactly the hidden information. It lets a game review say what a player could have played.
+
+| Function | What it answers |
+| --- | --- |
+| `handsOf(record, reveal, playerId)` | That player's hand before every action of the record (and at the end), or why the reveal does not fit |
+| `verifyReveal(record, reveal)` | Does every revealed hand fit the record: the right number of cards at the deal and at each draw, each card played was in the hand, no card in two hands, the end matches the final table |
+| `revealFor(reveal, playerIds)` | A copy with only those players' cards: what to send along when one player asks for a review of their own match |
+| `isDeckCard(value)` | Is this one of the 54 cards of the deck, written as the server writes it |
+
+`reveal` is `{ dealt: { [playerId]: Card[] }, drawn: [{ at, playerId, cards }] }`: `at` is the index in the record's `moves` of the `draw` or `penalty` action that took the cards. A reveal that lists only some players is fine; the others stay unknown.
+
 ## Rules (the shipped `CHKOBE_RULES`)
 
 - 2 to 4 players, one or two per team; 7 cards each; the starter card is never a joker or a special card.

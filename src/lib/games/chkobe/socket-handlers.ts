@@ -19,7 +19,7 @@ import { ChkobeEngine, ChkobeGameState, Suit } from './ChkobeEngine';
 import { CHKOBE_RULES } from './rules';
 import { playStep } from './play-step';
 import { autoCardId, autoSuit, resolveChkobeAfk } from './afk';
-import { logAction, matchRecordOf, setupOf } from './record';
+import { hiddenOf, logAction, matchRecordOf, setupOf } from './record';
 import type { MatchLog } from './record';
 import { RULES_VERSION } from '@beta-gamer/chkobe';
 import type { BotBiasMap } from '../shared/bot-bias';
@@ -271,7 +271,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     const result = gd.engine.drawCards(playerId);
     if (typeof result === 'string') return { ok: false, error: result };
     const afterDraw = gd.engine.getState();
-    logAction(gd, { type: 'draw', playerId, count: result.drawn.length, reshuffled: afterDraw.discardPile.length < pileBefore, deckCount: afterDraw.deck.length });
+    logAction(gd, { type: 'draw', playerId, count: result.drawn.length, reshuffled: afterDraw.discardPile.length < pileBefore, deckCount: afterDraw.deck.length }, result.drawn);
 
     gd.gameState = gd.engine.getState();
     gd.autoMoves = { ...(gd.autoMoves ?? {}), [playerId]: opts.auto ? (gd.autoMoves?.[playerId] ?? 0) + 1 : 0 };
@@ -314,7 +314,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
       groups: resolvedGroups,
       namespace: ns,
       sessionId,
-      initialGameData: { engine, gameState, sessionId, afkTimeoutEnabled, pendingCheckPenalty: null, botBias, setup: setupOf(engine, resolvedGroups), actions: [], afkTimeoutSeconds: afk.timeoutSeconds, afkWarnSeconds: afk.warnSeconds, maxAutoMoves: afk.maxAutoMoves, autoMoves: {} },
+      initialGameData: { engine, gameState, sessionId, afkTimeoutEnabled, pendingCheckPenalty: null, botBias, setup: setupOf(engine, resolvedGroups), actions: [], hidden: hiddenOf(engine), afkTimeoutSeconds: afk.timeoutSeconds, afkWarnSeconds: afk.warnSeconds, maxAutoMoves: afk.maxAutoMoves, autoMoves: {} },
       afk: afkTimeoutEnabled ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: { timeoutMs: afk.timeoutSeconds * 1000, warnMs: (afk.timeoutSeconds - afk.warnSeconds) * 1000 } } : undefined,
       matchGroups,
       matchInfo,

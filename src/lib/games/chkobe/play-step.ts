@@ -58,7 +58,7 @@ export function playStep(
     const pileBefore = gd.engine.getState().discardPile.length;
     const drawn = gd.engine.applyCheckPenalty(play.playerId);
     const after = gd.engine.getState();
-    logAction(gd, { type: 'penalty', playerId: play.playerId, count: drawn.length, reshuffled: after.discardPile.length < pileBefore, deckCount: after.deck.length });
+    logAction(gd, { type: 'penalty', playerId: play.playerId, count: drawn.length, reshuffled: after.discardPile.length < pileBefore, deckCount: after.deck.length }, drawn);
     gd.pendingCheckPenalty = null;
     penaltyCharged = true;
   }

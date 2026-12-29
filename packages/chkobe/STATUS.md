@@ -54,3 +54,10 @@ These come from the original engine, are verified by running it, and are reprodu
 - Tests (`test/match-record.test.ts`, 12): every game of six rule sets (the shipped one and the variants of the differential test) is played on the ORIGINAL engine, the public actions are noted as they happen, and the record built from them ends on exactly the original engine's public table and teams; illegal actions, actions after the end, no hands in the record. Eight mutations each fail tests. Package total 374.
 - Server: the room keeps `setup` and `actions` (plain JSON, next to the engine); `play-step.ts` and the draw handler log them; `game.ended` carries `moves`, `setup`, `snapshot`, `rulesVersion`. Origin and abort wired like the other games. A room started before the log existed, a log that does not replay, or a `weighted_score` room falls back to the public table.
 - Not done: publish (not on npm; the package has no licence), the app's optimistic play and the bots engine swap (both after publishing).
+
+## Added 29 Dec 2026 (0.2.0): the reveal
+
+- `src/reveal.ts` (exported): `ChkobeReveal` (`dealt` per player, `drawn` per draw or penalty action), `handsOf`, `verifyReveal`, `revealFor`, `isDeckCard`. The public record is unchanged; the reveal is a separate, additive thing the server sends to the tenant only, so a game review can know what a player held. Version 0.1.0 to 0.2.0 (minor, additive); vectors regenerated (the only change is `rulesVersion`).
+- Tests (`test/reveal.test.ts`, 11): 60 games on each of five rule sets are played on the ORIGINAL engine (which holds the real hands); the cards are noted as they are dealt and drawn, and `handsOf` must give back exactly the real hand of every player before every action (more than 3,000 hands per rule set). Also: a cut reveal (`revealFor`) still verifies, every kind of broken reveal is refused with its reason and index, no card in two hands, the final hand count must match the table.
+- Not done: publish (the owner does).
+
