@@ -1,5 +1,5 @@
 /**
- * Game review on request. A tenant sends a finished game (chess, ludo, connect four or checkers) (the match record from its `game.ended` webhook, a plain list of moves, or a
+ * Game review on request. A tenant sends a finished game (chess, ludo, connect four, checkers or tic-tac-toe) (the match record from its `game.ended` webhook, a plain list of moves, or a
  * PGN) and gets back the review: every move rated, each player's accuracy, grade and performance rating, and the match details. Nothing is
  * stored here and no event is sent; anyone can ask again for any game, old or new, by sending it again.
  *
@@ -16,6 +16,7 @@ import { buildMatchRecord as buildConnect4Record } from '@beta-gamer/connect4';
 import type { C4Config } from '@beta-gamer/connect4';
 import { buildMatchRecord as buildCheckersRecord } from '@beta-gamer/checkers';
 import type { CkMove, LegacyMove } from '@beta-gamer/checkers';
+import { buildMatchRecord as buildTictactoeRecord } from '@beta-gamer/tictactoe';
 
 export const REVIEW_TIMEOUT_MS = 120_000;
 /** A ludo review plays thousands of imaginary games, so it is given longer. */
@@ -259,4 +260,37 @@ export async function runCheckersReview(
   const parsed = parseCheckersReviewInput(body);
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return callService('/analysis/checkers', { record: parsed.record, ...(parsed.depth !== undefined ? { depth: parsed.depth } : {}) }, { timeoutMs: CHECKERS_REVIEW_TIMEOUT_MS, ...opts });
+}
+
+// ─── tic-tac-toe ─────────────────────────────────────────────────────────────
+
+/** A tic-tac-toe game has at most nine moves. */
+export const MAX_TICTACTOE_MOVES = 9;
+
+export type TictactoeParsedInput = { ok: true; record: { moves: number[] } } | { ok: false; error: string };
+
+/**
+ * Reads what a tenant sent for a tic-tac-toe review: `moves` (the cells marked, 0 to 8, X first) or `record` (the match record from `game.ended`; only its
+ * moves are read). The game is replayed here with @beta-gamer/tictactoe, so an illegal game is refused before the service is asked.
+ */
+export function parseTictactoeReviewInput(body: unknown): TictactoeParsedInput {
+  if (!isObj(body)) return { ok: false, error: 'Send { record } or { moves: [cell...] }' };
+  const rec = body.record !== undefined ? body.record : body.moves !== undefined ? { moves: body.moves } : undefined;
+  if (!isObj(rec) || !Array.isArray(rec.moves)) return { ok: false, error: 'Send { record } or { moves: [cell...] }' };
+  if (rec.moves.length > MAX_TICTACTOE_MOVES) return { ok: false, error: `a tic-tac-toe game has at most ${MAX_TICTACTOE_MOVES} moves` };
+  if (rec.moves.length === 0) return { ok: false, error: 'moves is empty' };
+  if (rec.moves.some((m) => typeof m !== 'number' || !Number.isInteger(m))) return { ok: false, error: 'moves must be whole cell numbers' };
+  const built = buildTictactoeRecord(rec.moves as number[]);
+  if (!built.ok) return { ok: false, error: `record is not a legal tic-tac-toe game (${built.reason} at move ${built.at})` };
+  return { ok: true, record: { moves: built.record.moves } };
+}
+
+/** Reviews a tic-tac-toe game: parses what the tenant sent, then asks the bots service. */
+export async function runTictactoeReview(
+  body: unknown,
+  opts: { url?: string | null; fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<ReviewOutcome> {
+  const parsed = parseTictactoeReviewInput(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return callService('/analysis/tictactoe', { record: parsed.record }, { timeoutMs: REVIEW_TIMEOUT_MS, ...opts });
 }
