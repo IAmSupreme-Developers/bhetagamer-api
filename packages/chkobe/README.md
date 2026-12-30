@@ -94,6 +94,7 @@ The match record (`buildMatchRecord`) has only public facts, so it can be shown 
 - With no playable card you draw one card and your turn ends.
 - Playing your second-to-last card requires calling "check"; if you don't, you draw 1 as a penalty at your next play.
 - The first player to empty their hand wins (their whole team wins).
+- **Optional `placesPaid`** (not set by default, which is the line above): with everyone on their own, `placesPaid: 2` or `3` plays on until that many players have emptied their hands and the places are the finishing order; a player left alone takes the last place. With teams it is ignored.
 
 The rule table also supports options the shipped rules leave off: stacking, counters, passers, other win conditions (`last_standing`, `weighted_score`), counter-clockwise play, other draw sizes. They are tested against the original engine.
 

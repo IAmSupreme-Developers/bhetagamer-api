@@ -37,6 +37,13 @@ export interface ChkobeRules {
   matchRules: { canMatchByRank: boolean; canMatchBySuit: boolean };
   /** Ranks playable on any card regardless of suit or rank (unless a pickup is pending). */
   wildRanks?: string[];
+  /**
+   * OPTIONAL, left out by default (it then means 1). Read only with `first_empty` and with every player on their own (no teams). How many
+   * places are decided before the game ends: 1 ends it when the first player empties their hand (the original behaviour); 2 or 3 play on until
+   * that many players have emptied theirs, and the places are the order they finished in. Reaching every place but the last is the same as the
+   * game ending when one player is left, the last place going to that player.
+   */
+  placesPaid?: number;
 }
 
 /** Players needed to start / allowed at a table: 2 groups of 1 to 2 players, as the server's match config says. */

@@ -1,6 +1,6 @@
 {
   "name": "@beta-gamer/ludo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Ludo rules, board topology and reference layout for beta-gamer. Rules only: dice are an input.",
   "type": "module",
   "sideEffects": false,

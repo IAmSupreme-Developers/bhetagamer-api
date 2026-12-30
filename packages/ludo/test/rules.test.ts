@@ -26,6 +26,16 @@ test('resolveRules forces boardSize and homeStraightLen, ignores bad values', ()
   assert.deepEqual(resolveRules(), LUDO_RULES);
   assert.deepEqual(resolveRules({ safeSquares: 'x' } as any).safeSquares, LUDO_RULES.safeSquares);
 });
-test('RULES describes every rule key of LudoRules', () => {
-  assert.deepEqual(RULES.map(r => r.key).sort(), Object.keys(LUDO_RULES).sort());
+test('RULES describes every rule key of LudoRules (the optional placesPaid is described but not in the defaults)', () => {
+  assert.deepEqual(RULES.map(r => r.key).sort(), [...Object.keys(LUDO_RULES), 'placesPaid'].sort());
+});
+
+test('placesPaid: kept when it is a whole number from 1, left out for anything else, and never in the default rules or the wire rules', () => {
+  for (const ok of [1, 2, 3, 4]) assert.equal(resolveRules({ placesPaid: ok } as never).placesPaid, ok);
+  for (const bad of [0, -1, 1.5, NaN, Infinity, '2', null, undefined, true, {}]) {
+    assert.equal('placesPaid' in resolveRules({ placesPaid: bad } as never), false, String(bad));
+  }
+  assert.equal('placesPaid' in resolveRules(), false);
+  assert.equal('placesPaid' in toWireRules(LUDO_RULES), false);
+  assert.equal(toWireRules(resolveRules({ placesPaid: 1 } as never)).placesPaid, 1);
 });

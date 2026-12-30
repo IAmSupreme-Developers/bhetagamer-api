@@ -79,7 +79,7 @@ function nextTurn(s: LudoState): void {
   s.currentTurn = next;
 }
 
-function checkPlayerFinished(s: LudoState, player: LudoPlayerState): void {
+function checkPlayerFinished(s: LudoState, player: LudoPlayerState, rules: LudoRules): void {
   if (!allFinished(player)) return;
   // Q10: the next rank is derived from the state (highest rank so far + 1).
   let top = 0;
@@ -93,6 +93,9 @@ function checkPlayerFinished(s: LudoState, player: LudoPlayerState): void {
       remaining[0].rank = count + 1;
       s.winners.push(remaining[0].id);
     }
+    s.gameOver = true;
+  } else if (rules.placesPaid !== undefined && count >= rules.placesPaid) {
+    // The places that matter are decided: the match ends here and the players still playing get no rank.
     s.gameOver = true;
   }
 }
@@ -177,7 +180,7 @@ export function applyMove(state: LudoState, move: LudoMove, rules: LudoRules = L
   for (const id of capturedIds) events.push({ type: 'captured', playerId: player.id, tokenId: token.id, capturedTokenId: id });
   if (token.finished) {
     events.push({ type: 'finished', playerId: player.id, tokenId: token.id });
-    checkPlayerFinished(s, player);
+    checkPlayerFinished(s, player, rules);
   }
 
   const extraRoll =

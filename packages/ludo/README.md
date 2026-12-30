@@ -6,7 +6,7 @@ Ludo rules, board topology and an optional reference layout. Pure TypeScript, no
 
 **Rules only.** Sockets, timers, rendering, persistence, bots and wallets are out. **Dice are an input**: this package never rolls a die. Your server rolls (and keeps any randomness or bias to itself) and passes the number in.
 
-Package version 0.1.0. The server stays the authority: a client can use this package to highlight legal tokens and show a move instantly, then snap back to the server's state if the server disagrees.
+Package version 0.1.1. The server stays the authority: a client can use this package to highlight legal tokens and show a move instantly, then snap back to the server's state if the server disagrees.
 
 ## Install
 
@@ -105,6 +105,7 @@ Presets: `LUDO_RULES` (the standard ruleset the server runs), `LUDO_RULES_CLASSI
 | `finishGrantsExtraRoll` | false | true | false | Finishing a token gives another roll. |
 | `maxConsecutiveSixes` | 3 | 3 | 99 | The roll that makes the running six count reach this value forfeits the turn. |
 | `sixesToStart` | 1 | 1 | 1 | Running six count needed to leave base (1 is standard; 2 cannot work as designed, see quirk Q2). |
+| `placesPaid` | undefined | undefined | undefined | Optional. A whole number from 1: the match ends once that many players have finished (1 stops at the first finisher). Not set: every place is played. |
 
 Animation timings are not rules: they are the separate `LUDO_TIMINGS` export (and `toWireRules` merges them back for old clients).
 

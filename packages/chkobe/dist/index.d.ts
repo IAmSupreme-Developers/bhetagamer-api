@@ -41,6 +41,13 @@ interface ChkobeRules {
     };
     /** Ranks playable on any card regardless of suit or rank (unless a pickup is pending). */
     wildRanks?: string[];
+    /**
+     * OPTIONAL, left out by default (it then means 1). Read only with `first_empty` and with every player on their own (no teams). How many
+     * places are decided before the game ends: 1 ends it when the first player empties their hand (the original behaviour); 2 or 3 play on until
+     * that many players have emptied theirs, and the places are the order they finished in. Reaching every place but the last is the same as the
+     * game ending when one player is left, the last place going to that player.
+     */
+    placesPaid?: number;
 }
 /** Players needed to start / allowed at a table: 2 groups of 1 to 2 players, as the server's match config says. */
 declare const CHKOBE_MIN_PLAYERS = 2;
@@ -408,6 +415,6 @@ declare function isTeamFinished(groups: string[][], playerId: string, finishedSe
  */
 declare function resolveWinnersByScore(groups: string[][], scoreOf: (playerId: string) => number): string[];
 
-declare const RULES_VERSION = "0.2.0";
+declare const RULES_VERSION = "0.2.1";
 
 export { CHKOBE_MAX_PLAYERS, CHKOBE_MIN_PLAYERS, CHKOBE_RULES, type Card, type CheckResult, Chkobe, type ChkobeAction, type ChkobeEvent, type ChkobeMatchRecord, type ChkobeMatchSetup, type ChkobeRecordRejection, type ChkobeReveal, type ChkobeRules, type ChkobeTable, type DrawOptions, type DrawPlan, type DrawRejectReason, type DrawResult, type HandsResult, type MatchRecordResult, type PendingPickup, type Play, type PlayOptions, type PlayRejectReason, type PlayResult, type PublicPlayer, RULES_VERSION, type Rank, type RevealCheck, type RevealRecord, type RevealRejection, type SpecialCardRule, type Suit, type TurnDirection, type WinCondition, applyDraw, applyPenalty, applyPlay, buildMatchRecord, canPlay, cloneTable, declareCheck, drawPlan, handsOf, isChkobeTable, isDeckCard, isTeamFinished, legalPlays, mustDeclareCheck, playerTeam, removePlayer, resolveWinnersByScore, revealFor, topCard, verifyReveal };

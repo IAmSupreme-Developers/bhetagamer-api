@@ -17,6 +17,9 @@ Package version: 0.1.0 (private). Last updated: 2026-12-04 (session 2, Stage 5)
 | 9 | not started | blocked by O1 |
 | 10 | not started | needs owner approval per item |
 
+## Added later (optional, off by default)
+- `placesPaid` rule (a whole number from 1; left out by default). The match ends once that many players have finished, so a winner-takes-all match stops at the first finisher; the players still playing get no rank. Left out, behaviour is exactly the original (vectors and the differential tests are unchanged). Players minus 1 or more is the same as leaving it out. Ran: engine and rules tests, the full package suite (187 pass). Not versioned: bump the package version when publishing.
+
 ## Environment
 - node v22.23.5, npm 10.9.9, pnpm 10.28.0, tsx and tsc available globally (tsc version in log).
 - tsup: NOT installed. cross-env: NOT installed. @types/node: NOT installed. No node_modules in the package.

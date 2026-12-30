@@ -87,6 +87,9 @@ export function resolveRules(override: Partial<LudoRules> = {}): LudoRules {
   if (Array.isArray(safe) && safe.every(n => typeof n === 'number' && isFinite(n))) {
     out.safeSquares = safe.slice() as number[];
   }
+  // placesPaid only exists when it is a whole number from 1; anything else leaves it out (every place is played)
+  const paid = o.placesPaid;
+  if (typeof paid === 'number' && Number.isInteger(paid) && paid >= 1) out.placesPaid = paid;
   return out;
 }
 
@@ -103,4 +106,5 @@ export const RULES: ReadonlyArray<{ key: keyof LudoRules; value: () => string; m
   { key: 'finishGrantsExtraRoll', value: () => String(LUDO_RULES.finishGrantsExtraRoll), meaning: 'Finishing a token gives another roll.' },
   { key: 'maxConsecutiveSixes', value: () => String(LUDO_RULES.maxConsecutiveSixes), meaning: 'The roll that makes the running six count reach this value forfeits the turn.' },
   { key: 'sixesToStart', value: () => String(LUDO_RULES.sixesToStart), meaning: 'Running six count needed to leave base (1 is standard; 2 cannot work as designed, see quirk Q2).' },
+  { key: 'placesPaid', value: () => 'not set', meaning: 'Optional. A whole number from 1: the match ends once that many players have finished (1 stops at the first finisher). Not set: every place is played.' },
 ];

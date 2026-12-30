@@ -346,3 +346,51 @@ test('Q10: next rank is derived from the ranks in the state; the original keeps 
   forceRoll(ref2, 'p1', 1); ref2.moveToken('p1', 'blue_3');
   assert.deepEqual(ref2.getState().players.map(p => [p.id, p.rank]), [['p1', 1], ['p2', 2]]);
 });
+
+// ── placesPaid: an optional rule, off unless set ─────────────────────────────
+const fin = (s: LudoState, who: number, rules: LudoRules) => {
+  s.currentTurn = who; s.dice = 1; s.rolled = true;
+  return move(s, `p${who}`, `${s.players[who].color}_3`, rules);
+};
+const fourToFinish = () => buildState(['red', 'blue', 'yellow', 'green'], { 0: [57, 57, 57, 56], 1: [57, 57, 57, 56], 2: [57, 57, 57, 56], 3: [10] });
+
+test('placesPaid 1: the match ends at the first finisher, the rest get no rank, and nothing else changes', () => {
+  const rules = { ...LUDO_RULES, placesPaid: 1 };
+  const r = fin(fourToFinish(), 0, rules);
+  assert.equal(r.state.gameOver, true);
+  assert.deepEqual(r.state.winners, ['p0']);
+  assert.deepEqual(r.state.players.map(p => p.rank), [1, undefined, undefined, undefined]);
+  assert.deepEqual(types(r.events), ['moved', 'finished']); // no turn_passed when the game ends
+  assert.deepEqual(status(r.state), { over: true, winner: 'p0', winners: ['p0'], reason: 'game_over' });
+  assert.equal(reason(applyRoll(r.state, { playerId: 'p1', dice: 3 }, rules)), 'game_over');
+});
+
+test('placesPaid 2: play goes on after the first finisher and ends at the second', () => {
+  const rules = { ...LUDO_RULES, placesPaid: 2 };
+  let s = fin(fourToFinish(), 0, rules).state;
+  assert.deepEqual([s.gameOver, s.winners], [false, ['p0']]);
+  s = fin(s, 1, rules).state;
+  assert.deepEqual([s.gameOver, s.winners], [true, ['p0', 'p1']]);
+  assert.deepEqual(s.players.map(p => p.rank), [1, 2, undefined, undefined]);
+});
+
+test('placesPaid that covers every place but the last is exactly the original game: the last player still gets the last rank', () => {
+  const three = () => buildState(['red', 'blue', 'yellow'], { 0: [57, 57, 57, 56], 1: [57, 57, 57, 56], 2: [10] });
+  for (const placesPaid of [undefined, 2, 3, 9]) {
+    const rules = placesPaid === undefined ? LUDO_RULES : { ...LUDO_RULES, placesPaid };
+    let s = fin(three(), 0, rules).state;
+    assert.equal(s.gameOver, false, `placesPaid ${placesPaid}: one finished of three`);
+    s = fin(s, 1, rules).state;
+    assert.deepEqual([s.gameOver, s.winners, s.players.map(p => p.rank)], [true, ['p0', 'p1', 'p2'], [1, 2, 3]], `placesPaid ${placesPaid}`);
+  }
+  // two players: the first finisher also decides the second place
+  const two = move(buildState(['red', 'blue'], { 0: [57, 57, 57, 56] }, { dice: 1 }), 'p0', 'red_3', { ...LUDO_RULES, placesPaid: 1 });
+  assert.deepEqual([two.state.winners, two.state.players.map(p => p.rank)], [['p0', 'p1'], [1, 2]]);
+});
+
+test('placesPaid is not set by default and never changes a game that does not set it', () => {
+  assert.equal('placesPaid' in LUDO_RULES, false);
+  assert.equal('placesPaid' in LUDO_RULES_CLASSIC, false);
+  const r = fin(fourToFinish(), 0, LUDO_RULES);
+  assert.deepEqual([r.state.gameOver, r.state.winners], [false, ['p0']], 'the original game plays on to the last place');
+});

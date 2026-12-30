@@ -185,6 +185,20 @@ function finishPlayer(next, idx, rules, options, events) {
   const finishedSet = new Set(next.finishedPlayers);
   const team = playerTeam(groups, player.id);
   if (rules.winCondition === "first_empty") {
+    const solo = groups.every((g) => g.length === 1);
+    const paid = solo && typeof rules.placesPaid === "number" && Number.isInteger(rules.placesPaid) && rules.placesPaid > 1 ? rules.placesPaid : 1;
+    if (paid > 1) {
+      const remaining = next.players.filter((p) => p.handCount > 0);
+      if (next.finishedPlayers.length < paid && remaining.length > 1) return true;
+      if (remaining.length === 1) {
+        remaining[0].position = next.players.length;
+        next.finishedPlayers.push(remaining[0].id);
+      }
+      next.gameOver = true;
+      next.winners = next.finishedPlayers.slice();
+      events.push({ type: "game_over", winners: next.winners.slice() });
+      return true;
+    }
     next.gameOver = true;
     next.winners = team.slice();
     events.push({ type: "game_over", winners: next.winners.slice() });
@@ -285,7 +299,7 @@ function removePlayer(table, groups, playerId, rules = CHKOBE_RULES) {
 }
 
 // src/version.ts
-var RULES_VERSION = "0.2.0";
+var RULES_VERSION = "0.2.1";
 
 // src/record.ts
 var clone = (value) => JSON.parse(JSON.stringify(value));

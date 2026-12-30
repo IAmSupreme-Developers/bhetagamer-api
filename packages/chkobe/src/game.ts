@@ -177,6 +177,22 @@ function finishPlayer(next: ChkobeTable, idx: number, rules: ChkobeRules, option
   const team = playerTeam(groups, player.id);
 
   if (rules.winCondition === 'first_empty') {
+    // Several places are only played for when everyone is on their own; with teams the first to empty still wins for the whole team.
+    const solo = groups.every((g) => g.length === 1);
+    const paid = solo && typeof rules.placesPaid === 'number' && Number.isInteger(rules.placesPaid) && rules.placesPaid > 1 ? rules.placesPaid : 1;
+    if (paid > 1) {
+      const remaining = next.players.filter((p) => p.handCount > 0);
+      // Play on until the places that count are decided (or only one player is left, who takes the last place).
+      if (next.finishedPlayers.length < paid && remaining.length > 1) return true;
+      if (remaining.length === 1) {
+        remaining[0]!.position = next.players.length;
+        next.finishedPlayers.push(remaining[0]!.id);
+      }
+      next.gameOver = true;
+      next.winners = next.finishedPlayers.slice();
+      events.push({ type: 'game_over', winners: next.winners.slice() });
+      return true;
+    }
     // Any teammate emptying their hand wins for the whole team.
     next.gameOver = true;
     next.winners = team.slice();

@@ -459,3 +459,60 @@ test('kept as the original: in last_standing a player who has finished is not sk
   const r = ok(applyPlay(t, { playerId: 'p4', card: card('K', 'hearts') }, rules));
   assert.equal(r.table.currentTurn, 0, 'play passes to p1, who already finished and has no cards');
 });
+
+// ── placesPaid: several places before the game ends (optional, off by default) ──
+test('placesPaid is not set in the shipped rules, and 1 or nothing is the original game: the first to empty their hand ends it', () => {
+  assert.equal('placesPaid' in CHKOBE_RULES, false);
+  for (const placesPaid of [undefined, 1]) {
+    const rules: ChkobeRules = { ...CHKOBE_RULES, ...(placesPaid ? { placesPaid } : {}) };
+    const r = ok(applyPlay(table(card('5', 'hearts'), [1, 3, 3, 3]), { playerId: 'p1', card: card('K', 'hearts') }, rules));
+    assert.equal(r.table.gameOver, true);
+    assert.deepEqual(r.table.winners, ['p1']);
+    assert.deepEqual(r.table.finishedPlayers, ['p1']);
+  }
+});
+
+test('placesPaid 2 with four players: the first to empty does not end it, the second does, and the places are the finishing order', () => {
+  const rules: ChkobeRules = { ...CHKOBE_RULES, placesPaid: 2 };
+  const first = ok(applyPlay(table(card('5', 'hearts'), [1, 3, 1, 3]), { playerId: 'p1', card: card('K', 'hearts') }, rules));
+  assert.equal(first.table.gameOver, false);
+  assert.deepEqual(first.table.finishedPlayers, ['p1']);
+  assert.equal(first.table.currentTurn, 1);
+  assert.ok(!first.events.some((e) => e.type === 'game_over'));
+  const second = ok(applyPlay(
+    { ...first.table, currentTurn: 2, discardPile: [card('9', 'clubs'), card('5', 'hearts')] },
+    { playerId: 'p3', card: card('Q', 'hearts') }, rules,
+  ));
+  assert.equal(second.table.gameOver, true);
+  assert.deepEqual(second.table.winners, ['p1', 'p3']);
+  assert.deepEqual(second.table.players.map((p) => p.position), [1, undefined, 2, undefined], 'the two still playing get no place');
+});
+
+test('placesPaid 3 with four players ends with three places, and one more than the players left behind is the same as playing to the end', () => {
+  const rules: ChkobeRules = { ...CHKOBE_RULES, placesPaid: 3 };
+  let t = table(card('5', 'hearts'), [1, 1, 1, 4]);
+  let r = ok(applyPlay(t, { playerId: 'p1', card: card('K', 'hearts') }, rules));
+  assert.equal(r.table.gameOver, false);
+  r = ok(applyPlay({ ...r.table, currentTurn: 1, discardPile: [card('9', 'clubs'), card('5', 'hearts')] }, { playerId: 'p2', card: card('K', 'hearts') }, rules));
+  assert.equal(r.table.gameOver, false);
+  r = ok(applyPlay({ ...r.table, currentTurn: 2, discardPile: [card('9', 'clubs'), card('5', 'hearts')] }, { playerId: 'p3', card: card('K', 'hearts') }, rules));
+  // three finished and one player is left: that player takes the last place, exactly as if the game were played to the end
+  assert.deepEqual([r.table.gameOver, r.table.winners, r.table.players.map((p) => p.position)], [true, ['p1', 'p2', 'p3', 'p4'], [1, 2, 3, 4]]);
+});
+
+test('placesPaid 2 with three players: after the second finishes one player is left, who is placed last', () => {
+  const rules: ChkobeRules = { ...CHKOBE_RULES, placesPaid: 2 };
+  let r = ok(applyPlay(table(card('5', 'hearts'), [1, 3, 1]), { playerId: 'p1', card: card('K', 'hearts') }, rules));
+  assert.equal(r.table.gameOver, false);
+  r = ok(applyPlay({ ...r.table, currentTurn: 2, discardPile: [card('9', 'clubs'), card('5', 'hearts')] }, { playerId: 'p3', card: card('Q', 'hearts') }, rules));
+  assert.deepEqual([r.table.gameOver, r.table.winners, r.table.players.map((p) => p.position)], [true, ['p1', 'p3', 'p2'], [1, 3, 2]]);
+});
+
+test('placesPaid is ignored in teams (the first to empty wins for the whole team) and with a bad value', () => {
+  const teams = ok(applyPlay(table(card('5', 'hearts'), [1, 5, 5, 5]), { playerId: 'p1', card: card('K', 'hearts') }, { ...CHKOBE_RULES, placesPaid: 3 }, { groups: [['p1', 'p3'], ['p2', 'p4']] }));
+  assert.deepEqual([teams.table.gameOver, teams.table.winners], [true, ['p1', 'p3']]);
+  for (const bad of [0, -2, 1.5, NaN, Infinity]) {
+    const r = ok(applyPlay(table(card('5', 'hearts'), [1, 3, 3, 3]), { playerId: 'p1', card: card('K', 'hearts') }, { ...CHKOBE_RULES, placesPaid: bad }));
+    assert.equal(r.table.gameOver, true, String(bad));
+  }
+});

@@ -42,6 +42,13 @@ export interface LudoRules {
   finishGrantsExtraRoll: boolean;
   maxConsecutiveSixes: number;
   sixesToStart: number;
+  /**
+   * OPTIONAL, left out by default. When set (a whole number from 1), the match ends as soon as that many players have finished, so a
+   * winner-takes-all match (1) stops at the first finisher instead of playing on until every place is decided. Left out, every place is played
+   * (the original behaviour, unchanged). A value of players minus one or more is the same as leaving it out. Players still in play when it
+   * ends get no rank.
+   */
+  placesPaid?: number;
 }
 
 export interface LudoTimings {
