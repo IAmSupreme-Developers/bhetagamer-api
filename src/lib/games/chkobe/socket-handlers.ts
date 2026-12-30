@@ -17,6 +17,7 @@ import { registerWebhookRecord } from '../shared/session';
 import { registerAbortHook } from '../shared/abort';
 import { ChkobeEngine, ChkobeGameState, Suit } from './ChkobeEngine';
 import { CHKOBE_RULES } from './rules';
+import { finishingPlaces, resolvePlacesPaid } from './places';
 import { playStep } from './play-step';
 import { autoCardId, autoSuit, resolveChkobeAfk } from './afk';
 import { hiddenOf, logAction, matchRecordOf, setupOf } from './record';
@@ -41,6 +42,18 @@ function resolveRoomChkobeAfk(sockets: (Socket | null | undefined)[]) {
     if (!shared && session?.afkConfig) shared = session.afkConfig;
   }
   return resolveChkobeAfk(gameRules, shared, { timeoutSeconds: AFK_MS / 1000, warnSeconds: (AFK_MS - AFK_WARN_MS) / 1000 });
+}
+
+/** The rules this room plays by: the shipped ones, plus the places the tenant asked to decide (first connected player's session that carries a value wins). */
+function resolveRoomRules(sockets: (Socket | null | undefined)[], playerCount: number) {
+  let gameRules: unknown;
+  for (const s of sockets) {
+    if (!s) continue;
+    const session = requireSession(s);
+    if (gameRules === undefined && session?.gameRules) gameRules = session.gameRules;
+  }
+  const placesPaid = resolvePlacesPaid(gameRules, playerCount);
+  return placesPaid === undefined ? CHKOBE_RULES : { ...CHKOBE_RULES, placesPaid };
 }
 
 interface ChkobeGameData extends BaseGameData, MatchLog {
@@ -122,7 +135,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
       winners: gd?.gameState.winners ?? [],
       reason,
     });
-    safeMarkSessionEnded(roomId, GAME, winner, reason);
+    safeMarkSessionEnded(roomId, GAME, winner, reason, undefined, finishingPlaces(winner, gd?.gameState.winners));
   };
 
   // A player who disconnects gets 60s to come back (the room is paused meanwhile). If they don't, GameStateManager ends
@@ -304,7 +317,8 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     const botBias = resolveBotBias(sockets);
     // The AFK limits of THIS match: the tenant's gameRules / afkConfig, bounded, else the fixed numbers (120 s, warning at 90 s).
     const afk = resolveRoomChkobeAfk(sockets);
-    const engine = new ChkobeEngine(CHKOBE_RULES, players.map(p => p.id), resolvedGroups, botBias);
+    const rules = resolveRoomRules(sockets, players.length);
+    const engine = new ChkobeEngine(rules, players.map(p => p.id), resolvedGroups, botBias);
     const gameState = engine.getState();
 
     const { room } = createGameRoom({
@@ -326,7 +340,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
         players: publicPlayers(room.players),
         hand: gameState.players[i].hand,
         publicState: engine.getPublicState(players[i].id),
-        rules: CHKOBE_RULES,
+        rules,
         turnDirection: CHKOBE_RULES.turnDirection,
         // Additive: lets a client check its @beta-gamer/chkobe against the server's (old apps ignore it).
         rulesVersion: RULES_VERSION,
@@ -645,15 +659,15 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
       return {
         hand: gd.gameState.players.find(p => p.id === playerId)?.hand ?? [],
         publicState: gd.engine.getPublicState(playerId),
-        rules: CHKOBE_RULES,
-        turnDirection: CHKOBE_RULES.turnDirection,
+        rules: gd.engine.getRules(),
+        turnDirection: gd.engine.getRules().turnDirection,
         rulesVersion: RULES_VERSION,
       };
     }, (socketId) => matchmaker.leaveQueueBySocketId(GAME, socketId), (room) => {
       // getPublicState() with no player id shows every hand as hidden (only a hand count), so a viewer sees the table
       // exactly as an opponent would — never anyone's cards.
       const gd = room.gameData as ChkobeGameData;
-      return { publicState: gd.engine.getPublicState(), rules: CHKOBE_RULES, turnDirection: CHKOBE_RULES.turnDirection };
+      return { publicState: gd.engine.getPublicState(), rules: gd.engine.getRules(), turnDirection: gd.engine.getRules().turnDirection };
     });
   });
 

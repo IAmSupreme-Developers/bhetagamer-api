@@ -93,6 +93,8 @@ export class ChkobeEngine {
   }
 
   getState(): ChkobeGameState { return this.state; }
+  /** The rules this match is played by (the shipped ones, plus any the tenant set for the match). */
+  getRules(): ChkobeRules { return this.rules; }
 
   getPublicState(forPlayerId?: string) {
     const s = this.state;

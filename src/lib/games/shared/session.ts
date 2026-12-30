@@ -36,12 +36,26 @@ export function recordForWebhook(game: string, room: RecordRoom | undefined): Re
   }
 }
 
+/**
+ * The result groups of a finished match: one per player, `won` for the winner. A game that decides several places also passes who took them, first
+ * place first, and each of those players gets a `place` (1 is the winner); the others have none.
+ */
+export function resultGroups(players: ReadonlyArray<{ id: string; username: string }>, winner: string | undefined, places?: ReadonlyArray<string>): GameResultGroup[] {
+  return players.map((p) => {
+    const group: GameResultGroup = { id: p.id, players: [{ id: p.id, displayName: p.username }], won: winner ? p.id === winner : false };
+    const at = places ? places.indexOf(p.id) : -1;
+    if (at !== -1) group.place = at + 1;
+    return group;
+  });
+}
+
 export function markSessionEnded(
   roomId: string,
   game: string,
   winner: string | undefined,
   reason: string,
   extra?: Record<string, unknown>,
+  places?: ReadonlyArray<string>,
 ): void {
   const room = gameStateManager.getRoom(roomId);
   const sessionId = room?.gameData?.sessionId;
@@ -59,11 +73,7 @@ export function markSessionEnded(
 
   const duration = room ? Math.floor((Date.now() - room.createdAt) / 1000) : 0;
 
-  const groups: GameResultGroup[] = (room?.players ?? []).map(p => ({
-    id: p.id,
-    players: [{ id: p.id, displayName: p.username }],
-    won: winner ? p.id === winner : false,
-  }));
+  const groups = resultGroups(room?.players ?? [], winner, places);
 
   const result: GameResult = {
     winnerGroupId: winner ?? undefined,

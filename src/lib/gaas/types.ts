@@ -96,6 +96,8 @@ export interface GameResultGroup {
   id: string;
   players: SessionPlayer[];
   won?: boolean;
+  /** Finishing place (1 is the winner) for a game that decides several places (ludo, chkobe); absent for a player who finished nowhere. */
+  place?: number;
   score?: number;
   finalState?: Record<string, unknown>;
 }

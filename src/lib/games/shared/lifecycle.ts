@@ -41,9 +41,10 @@ export function safeMarkSessionEnded(
   winner: string | undefined,
   reason: string,
   extra?: Record<string, unknown>,
+  places?: ReadonlyArray<string>,
 ): void {
   // markSessionEnded already guards on sessionId internally
   import('./session').then(({ markSessionEnded }) => {
-    markSessionEnded(roomId, game, winner, reason, extra);
+    markSessionEnded(roomId, game, winner, reason, extra, places);
   }).catch(err => console.error(`[${game}] markSessionEnded import failed:`, err));
 }

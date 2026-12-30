@@ -19,6 +19,7 @@ import { registerAbortHook } from '../shared/abort';
 import { LudoGameState, startState, rollAction, moveAction, removeAction, migrateLegacyGameData, matchRecordOf } from './actions';
 import { LudoAction, LudoAfkLimits, TurnClock, afkFor, legacyLimits, resolveLudoAfk } from './afk';
 import { LUDO_RULES, LUDO_COLORS, LudoColor, LudoRules } from './rules';
+import { finishingPlaces, resolvePlacesPaid } from './places';
 import type { BotBiasMap } from '../shared/bot-bias';
 
 const GAME: GameType = 'ludo';
@@ -39,6 +40,18 @@ function resolveRoomLudoAfk(sockets: (Socket | null | undefined)[]): LudoAfkLimi
     if (gameRules === undefined && session?.gameRules) gameRules = session.gameRules;
   }
   return resolveLudoAfk(base, gameRules);
+}
+
+/** The rules this room plays by: the standard ones, plus the places the tenant asked to decide (first connected player's session that carries a value wins). */
+function resolveRoomRules(sockets: (Socket | null | undefined)[], playerCount: number): LudoRules {
+  let gameRules: unknown;
+  for (const s of sockets) {
+    if (!s) continue;
+    const session = requireSession(s);
+    if (gameRules === undefined && session?.gameRules) gameRules = session.gameRules;
+  }
+  const placesPaid = resolvePlacesPaid(gameRules, playerCount);
+  return placesPaid === undefined ? LUDO_RULES : { ...LUDO_RULES, placesPaid };
 }
 
 /**
@@ -143,7 +156,7 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       winners: gd?.gameState.winners ?? [],
       reason,
     });
-    safeMarkSessionEnded(roomId, GAME, winner, reason);
+    safeMarkSessionEnded(roomId, GAME, winner, reason, undefined, finishingPlaces(winner, gd?.gameState.winners));
   };
 
   // ── AFK forfeit ────────────────────────────────────────────────────────────
@@ -239,14 +252,15 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     players.forEach((p, i) => { p.color = colors[i]; });
 
     const botBias   = resolveBotBias(sockets);
-    const gameState = startState(players.map(p => p.id), colors, LUDO_RULES);
+    const rules     = resolveRoomRules(sockets, players.length);
+    const gameState = startState(players.map(p => p.id), colors, rules);
     const afk       = resolveRoomLudoAfk(sockets);
     const startedAt = Date.now(); // the first roll's clock is armed inside createGameRoom: never announce a later deadline than the real one
 
     const { room } = createGameRoom({
       game: GAME, players, sockets, groups,
       namespace: ns, sessionId,
-      initialGameData: { gameState, rules: LUDO_RULES, afkTimeoutMs: afk.rollMs, afkWarnMs: afk.rollWarnMs, afk, botBias, setup: { players: players.map(p => p.id), colors }, actions: [] },
+      initialGameData: { gameState, rules, afkTimeoutMs: afk.rollMs, afkWarnMs: afk.rollWarnMs, afk, botBias, setup: { players: players.map(p => p.id), colors }, actions: [] },
       afk: afkTimeoutEnabled
         ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: afkFor(afk, 'roll') }
         : undefined,
@@ -267,7 +281,7 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
         players: publicPlayers(room.players),
         color:   colors[i],
         state:   gameState,
-        rules:   LUDO_RULES,
+        rules,
         afk,
         clock,
         serverNow: Date.now(),
@@ -699,10 +713,10 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
       const gd = room.gameData as LudoGameData;
       // state + rules mirror game:started, so a client that dropped and came
       // back can rebuild the board from this alone (see LUDO_TENANT_INTEGRATION.md).
-      return { color: p?.color, state: gd.gameState, rules: LUDO_RULES, afk: limitsOf(gd), clock: gd.clock ?? null, serverNow: Date.now() };
+      return { color: p?.color, state: gd.gameState, rules: rulesOf(gd), afk: limitsOf(gd), clock: gd.clock ?? null, serverNow: Date.now() };
     }, (socketId) => matchmaker.leaveQueueBySocketId(GAME, socketId), (room) => {
       const gd = room.gameData as LudoGameData;
-      return { state: gd.gameState, rules: LUDO_RULES, afk: limitsOf(gd), clock: gd.clock ?? null, serverNow: Date.now() };
+      return { state: gd.gameState, rules: rulesOf(gd), afk: limitsOf(gd), clock: gd.clock ?? null, serverNow: Date.now() };
     });
   });
 };

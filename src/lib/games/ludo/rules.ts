@@ -47,6 +47,12 @@ export interface LudoRules {
    */
   sixesToStart: number;
 
+  /**
+   * OPTIONAL, set per match from the tenant's gameRules.placesPaid (see ./places.ts): the match ends once this many players have finished.
+   * Left out, every place is played (the original behaviour).
+   */
+  placesPaid?: number;
+
   // ── Animation timings (ms) ────────────────────────────────────────────────
   // Single source of truth — socket-handlers reads from here, client matches.
   rollAnimationMs: number;
