@@ -285,7 +285,7 @@ export const initializeTicTacToeHandlers = (io: SocketIOServer) => {
      */
     const connSession = requireSession(socket);
     if (connSession?.playerId) {
-      matchmaker.registerConnection(connSession.playerId, socket.id, connSession.playerId, connSession.sessionId);
+      matchmaker.registerConnection(connSession.playerId, socket.id, connSession.displayName ?? connSession.playerId, connSession.sessionId);
       import('../../gaas/service').then(({ updatePlayerConnectionInfo }) =>
         updatePlayerConnectionInfo(connSession.sessionId, GAME, connSession.playerId, {
           socketId: socket.id, connectedAt: Date.now(),

@@ -20,6 +20,11 @@ export interface VerifiedSession {
   /** The ONE player id this token was minted for — never a shared roster. */
   playerId:   string;
   /**
+   * The name to show for this player, from the verified token (the tenant sent it when it created the session). Undefined when the token
+   * has none: callers then fall back to the id, as they always did. Games register a connection under `displayName ?? playerId`.
+   */
+  displayName?: string;
+  /**
    * 'spectator' for tokens minted by POST /v1/rooms/:roomId/spectate, else
    * 'player'. Set from the verified token, like everything else here — never
    * from anything the client sends.
@@ -185,6 +190,7 @@ export function attachSessionAuth(namespace: Namespace): void {
       matchType: payload.matchType,
       roomCode:  payload.roomCode,
       playerId:  payload.playerId,
+      displayName: displayNameFromRoster(payload.players, payload.playerId),
       matchConfig: payload.matchConfig,
       afkConfig: payload.afkConfig,
       gameRules: payload.gameRules,
@@ -242,6 +248,17 @@ export function requireOwnPlayerId(socket: Socket, claimed: unknown): boolean {
   if (typeof id === 'string' && id && isAuthorizedPlayer(socket, id)) return true;
   socket.emit('error', { message: 'playerId not recognized for this session', code: 'PLAYER_NOT_IN_SESSION' });
   return false;
+}
+
+/**
+ * This player's own display name out of the token's player list, or undefined. Only this player's entry is read (a token never speaks for
+ * another seat), and a blank name counts as no name.
+ */
+export function displayNameFromRoster(players: unknown, playerId: string): string | undefined {
+  if (!Array.isArray(players)) return undefined;
+  const me = players.find((p) => p && typeof p === 'object' && (p as { id?: unknown }).id === playerId) as { displayName?: unknown } | undefined;
+  const name = typeof me?.displayName === 'string' ? me.displayName.trim() : '';
+  return name ? name.slice(0, 60) : undefined;
 }
 
 export function requireSession(socket: Socket): VerifiedSession | null {

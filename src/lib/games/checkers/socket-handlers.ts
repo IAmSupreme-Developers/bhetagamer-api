@@ -281,7 +281,7 @@ export const initializeCheckersHandlers = (io: SocketIOServer) => {
      */
     const connSession = requireSession(socket);
     if (connSession?.playerId) {
-      matchmaker.registerConnection(connSession.playerId, socket.id, connSession.playerId, connSession.sessionId);
+      matchmaker.registerConnection(connSession.playerId, socket.id, connSession.displayName ?? connSession.playerId, connSession.sessionId);
       // 🔌 Connection-history write — the matchmaking-phase half. Fire-
       // and-forget deliberately: a slow/failed history write must never
       // block or fail an actual connection. See updatePlayerConnectionInfo's

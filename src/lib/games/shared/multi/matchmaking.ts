@@ -111,7 +111,7 @@ export function registerMatchmakingHandlers(
    */
   const session = requireSession(socket);
   if (session?.playerId) {
-    matchmaker.registerConnection(session.playerId, socket.id, session.playerId);
+    matchmaker.registerConnection(session.playerId, socket.id, session.displayName ?? session.playerId);
     socket.on('disconnect', () => matchmaker.unregisterConnection(session.playerId));
   }
 

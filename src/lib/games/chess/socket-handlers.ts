@@ -197,7 +197,7 @@ export const initializeChessGameHandlers = (io: SocketIOServer) => {
     // playerId into a live socketId (same pattern as checkers/fight-arena).
     const connSession = requireSession(socket);
     if (connSession?.playerId) {
-      matchmaker.registerConnection(connSession.playerId, socket.id, connSession.playerId, connSession.sessionId);
+      matchmaker.registerConnection(connSession.playerId, socket.id, connSession.displayName ?? connSession.playerId, connSession.sessionId);
       socket.on('disconnect', () => {
         matchmaker.unregisterConnection(connSession.playerId);
       });
