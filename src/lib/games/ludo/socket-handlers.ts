@@ -725,6 +725,9 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     }, (socketId) => matchmaker.leaveQueueBySocketId(GAME, socketId), (room) => {
       const gd = room.gameData as LudoGameData;
       return { state: gd.gameState, rules: rulesOf(gd), afk: limitsOf(gd), clock: gd.clock ?? null, serverNow: Date.now() };
-    }, (roomId, playerId) => dropSeatFromGame(roomId, playerId, 'resignation'));
+    }, {
+      onSeatLeft: (roomId, playerId) => dropSeatFromGame(roomId, playerId, 'resignation'),
+      holdsPlace: (roomId, playerId) => ((gameStateManager.getRoom(roomId)?.gameData as LudoGameData | undefined)?.gameState.winners ?? []).includes(playerId),
+    });
   });
 };

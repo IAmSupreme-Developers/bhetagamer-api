@@ -87,7 +87,7 @@ function table(tag: string, sides: string[][]) {
   for (const p of players) {
     const s = fakeSocket(p.socketId);
     registerBaseHandlers(s, nsStub, 'ludo', (_r: string, winner: string | undefined, reason: string) => overs.push({ winner, reason }), undefined, undefined, undefined,
-      (_roomId: string, playerId: string) => lefts.push(playerId));
+      { onSeatLeft: (_roomId: string, playerId: string) => lefts.push(playerId) });
     socks.set(p.id, s);
   }
   const resign = (p: string) => socks.get(`${tag}-${p}`)!.fire('game:resign', { roomId: room.id, playerId: `${tag}-${p}` });
@@ -229,6 +229,10 @@ test('chkobe, three players: a resignation takes the seat out of the table, tell
   consistent(m.room());
   assert.equal(m.by.get(rest[0])!.log.some((x) => x.event === 'game:over'), false, 'not over');
   assert.equal(hooks.filter((h) => h.event === 'game.ended' && h.body.data.matchId === m.roomId).length, 0, 'not reported yet');
+  const t0 = Date.now();
+  while (!hooks.some((h) => h.event === 'player.resigned' && h.body.data.matchId === m.roomId) && Date.now() - t0 < 3000) await sleep(25);
+  const told = hooks.filter((h) => h.event === 'player.resigned' && h.body.data.matchId === m.roomId).map((h) => h.body.data);
+  assert.deepEqual(told.map((x: any) => x.playerId), [leaver], 'the tenant is told at once, once');
   const sentAfter = m.by.get(leaver)!.log.filter((x) => x.at > mark + 300).length;
   assert.equal(sentAfter, 0, 'the one who resigned hears nothing more');
 });

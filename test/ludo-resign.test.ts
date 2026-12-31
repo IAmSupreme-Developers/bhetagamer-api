@@ -105,13 +105,17 @@ async function startMatch(tag: string, n: number) {
   const g = await seats[0].client.next('game:started', 8000);
   const order: string[] = g.state.players.map((p: any) => p.id);
   const by = new Map<string, Client>(seats.map((s) => [s.client.playerId, s.client]));
+  const sessions = new Map<string, string>(seats.map((s) => [s.client.playerId, s.sessionId]));
   const room = () => gsm.getRoom(g.roomId) as any;
-  return { by, order, roomId: g.roomId as string, room, state: () => room().gameData.gameState };
+  return { by, sessions, order, roomId: g.roomId as string, room, state: () => room().gameData.gameState };
 }
 type Match = Awaited<ReturnType<typeof startMatch>>;
 
 const resign = (m: Match, id: string) => m.by.get(id)!.emit('game:resign', { roomId: m.roomId, playerId: id });
 const forfeits = (c: Client) => c.all('ludo:player_forfeited').map((x) => x.payload);
+/** The player.resigned webhooks sent for this match. */
+const resignedHooks = (m: Match) => hooks.filter((h) => h.event === 'player.resigned' && h.body.data.matchId === m.roomId).map((h) => h.body.data);
+async function waitFor(check: () => boolean, ms = 4000) { const t = Date.now(); while (!check() && Date.now() - t < ms) await sleep(25); return check(); }
 const ended = (m: Match) => hooks.filter((h) => h.event === 'game.ended' && h.body.data.matchId === m.roomId).map((h) => h.body.data);
 
 /** The player on turn rolls, then (if they can) moves; waits for the server's answer. */
@@ -289,4 +293,49 @@ test('someone who sits BEFORE the player on turn resigns: the turn stays with th
   assert.equal(m.room().players[m.room().currentTurn].id, seat2, 'the room: the same player (the room\'s own turn index would have pointed at someone else)');
   const clock = await m.by.get(seat2)!.next('ludo:turn_clock', 3000, mark);
   assert.equal(clock.playerId, seat2, 'and the clock is theirs');
+});
+
+test('the tenant is told AT ONCE when someone resigns from a match that goes on, with the resigner\'s own session, so their stake can be settled', async () => {
+  const m = await startMatch('rs10', 3);
+  const [, leaver] = m.order;
+  hooks.length = 0;
+  resign(m, leaver);
+  assert.ok(await waitFor(() => resignedHooks(m).length > 0), 'player.resigned was sent');
+  const sent = resignedHooks(m);
+  assert.equal(sent.length, 1, 'once');
+  assert.equal(sent[0].playerId, leaver);
+  assert.equal(sent[0].reason, 'resignation');
+  assert.equal(sent[0].sessionId, m.sessions.get(leaver), 'the session is the RESIGNER\'s own, not the first player\'s');
+  assert.equal(ended(m).length, 0, 'the match itself is not reported');
+});
+
+test('a player who already holds a finishing place is not reported as having given up: leaving costs them nothing', async () => {
+  const m = await startMatch('rs11', 3);
+  const [first, placed] = m.order;
+  const s = pkg.initialState(m.order);
+  s.players.find((p: any) => p.id === placed).tokens.forEach((t: any) => { t.position = 57; t.finished = true; });
+  s.winners = [placed];
+  m.room().gameData.gameState = pkg.toWire(s);
+  gsm.setGameData(m.roomId, m.room().gameData);
+  hooks.length = 0;
+  const mark = Date.now();
+  resign(m, placed);
+  await m.by.get(first)!.next('ludo:player_forfeited', 3000, mark); // the seat still leaves the game
+  await sleep(800);
+  assert.equal(resignedHooks(m).length, 0, 'no stake is forfeited: they are paid their place when the match ends');
+});
+
+test('the resignation that ENDS the match sends no player.resigned (the match-end report says it all); the earlier one did', async () => {
+  const m = await startMatch('rs12', 3);
+  const [a, b, c] = m.order;
+  hooks.length = 0;
+  resign(m, b);
+  assert.ok(await waitFor(() => resignedHooks(m).length === 1));
+  const mark = Date.now();
+  resign(m, c);
+  await m.by.get(a)!.next('game:over', 4000, mark);
+  await sleep(800);
+  const sent = resignedHooks(m);
+  assert.deepEqual(sent.map((x: any) => x.playerId), [b], 'only the first');
+  assert.equal(ended(m).length, 1);
 });

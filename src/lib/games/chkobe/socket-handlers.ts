@@ -674,7 +674,10 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
       // exactly as an opponent would — never anyone's cards.
       const gd = room.gameData as ChkobeGameData;
       return { publicState: gd.engine.getPublicState(), rules: gd.engine.getRules(), turnDirection: gd.engine.getRules().turnDirection };
-    }, (roomId, playerId) => dropSeatFromGame(roomId, playerId, 'resignation'));
+    }, {
+      onSeatLeft: (roomId, playerId) => dropSeatFromGame(roomId, playerId, 'resignation'),
+      holdsPlace: (roomId, playerId) => ((gameStateManager.getRoom(roomId)?.gameData as ChkobeGameData | undefined)?.gameState.winners ?? []).includes(playerId),
+    });
   });
 
 };

@@ -141,11 +141,17 @@ export function registerBaseHandlers(
   onDisconnectNoRoom?: (socketId: string) => void,
   spectatorJoinState?: (room: { gameData: BaseGameData & Record<string, any> }) => Record<string, unknown>,
   /**
-   * A game that keeps its OWN list of seats (ludo, chkobe) must take the seat out of its game when someone resigns and the match
-   * goes on (two or more groups still in it), or the game keeps waiting for a player who has left. Called after the room has
-   * already dropped them. Not called when the resignation ends the match. Optional: games with two seats never need it.
+   * For a game that keeps its OWN list of seats (ludo, chkobe) and has more than two. Games with two seats never need it.
+   *  - onSeatLeft: take the seat out of the game when someone resigns and the match goes on (two or more groups still in it), or the
+   *    game keeps waiting for a player who has left. Called after the room has already dropped them. Not called when the resignation
+   *    ends the match.
+   *  - holdsPlace: true when the player has already secured a finishing place. Leaving then costs them nothing: their stake is not
+   *    forfeited, they are paid their place when the match ends.
    */
-  onSeatLeft?: (roomId: string, playerId: string) => void,
+  seats?: {
+    onSeatLeft?: (roomId: string, playerId: string) => void;
+    holdsPlace?: (roomId: string, playerId: string) => boolean;
+  },
 ): void {
 
   socket.on('game:resign', (data: { roomId: string; playerId: string }) => {
@@ -157,6 +163,9 @@ export function registerBaseHandlers(
       socket.emit('error', { message: 'Not your seat' });
       return;
     }
+    // Read before the room drops them: who they are to the tenant, and whether they have already secured a place.
+    const resignerSessionId = (room.gameData as { playerSessionIds?: Record<string, string> } | undefined)?.playerSessionIds?.[data.playerId];
+    const holdsPlace = seats?.holdsPlace?.(data.roomId, data.playerId) ?? false;
     clearAfkTimer(data.roomId);
     // Resigning is a forfeit. The match goes on while two or more groups (sides: a player alone, or a team) are still in it and
     // ends when one group is left: with two players that is at once, with three or four it is not.
@@ -165,8 +174,16 @@ export function registerBaseHandlers(
     if (updated?.state === 'finished') {
       onGameOver(data.roomId, updated.winner ?? updated.players[0]?.id, 'resignation');
     } else if (updated) {
-      onSeatLeft?.(data.roomId, data.playerId);
+      seats?.onSeatLeft?.(data.roomId, data.playerId);
       socket.leave(data.roomId); // after the announcement, which they receive too: from now on they hear nothing from this match
+      // The match goes on without them, so the tenant is told NOW (the match-end report would come much later, or never if the others
+      // wait): a tenant that holds a stake for this player can settle it as lost and free them. Not sent when the match ends with this
+      // resignation (the match-end report says it all), nor for a player who already holds a paid place. Additive: a new event.
+      if (resignerSessionId && !holdsPlace) {
+        import('../../../gaas/events').then(({ dispatchWebhook }) =>
+          dispatchWebhook({ sessionId: resignerSessionId, game: game as any, event: 'player.resigned', extra: { matchId: data.roomId, playerId: data.playerId, reason: 'resignation' } })
+        ).catch(() => {});
+      }
     }
   });
 
