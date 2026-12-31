@@ -58,6 +58,8 @@ export interface Tenant {
 export interface SessionPlayer {
   id:          string;
   displayName: string;
+  /** The player's rating in this game, as the tenant knows it (Katika sends it). Shown to both players; undefined when the tenant sent none. */
+  rating?:     number;
 
   isBot?: boolean;
   difficulty?: 'easy' | 'medium' | 'hard';

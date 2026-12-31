@@ -33,6 +33,7 @@
 import { Namespace, Socket } from 'socket.io';
 import { MatchGroup } from '../../../gaas/types';
 import { Player } from '../../../game-engine-multi/GameStateManager';
+import { requireSession } from '../../../socket/session-auth';
 
 export interface MatchPayload {
   players: Player[];
@@ -61,7 +62,8 @@ export function buildMatchPayload(matchGroups: MatchGroup[], ns: Namespace): Mat
         id:       mp.playerId,
         socketId: mp.socketId,
         username: mp.username,
-        elo:      1200,
+        // The rating the tenant sent for this player (it rode in their token); 1200, the usual start, when none came.
+        elo:      (s ? requireSession(s)?.rating : undefined) ?? 1200,
         groupId:  groupLabel,
       });
       sockets.push(s);

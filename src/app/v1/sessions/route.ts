@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withApiKey } from '@/lib/gaas/middleware';
 import { createSession } from '@/lib/gaas/service';
+import { playersFromBody } from '@/lib/gaas/players';
 import { verifyIntegrity } from '@/lib/gaas/integrity';
 import { dispatchWebhook } from '@/lib/gaas/events';
 import { resolveMatchConfig, resolveAfkConfig } from '@/lib/games/shared/game-configs';
@@ -96,7 +97,7 @@ export async function POST(req: NextRequest) {
     const playerCount = mode === 'training' ? (body.playerCount ?? 1) : body.players.length;
     const players = mode === 'training'
       ? Array.from({ length: Math.min(playerCount, 2) }, () => ({ id: '', displayName: '' })) // anon — service generates
-      : body.players.map((p: any) => ({ id: String(p.id), displayName: String(p.displayName || p.id) }));
+      : playersFromBody(body.players);
 
     // Integrity check — only runs if tenant has registered a credential for this platform.
     // platform + integrityToken are optional; if tenant has no credential configured, skipped entirely.

@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { Namespace, Socket } from 'socket.io';
 import { verifySessionToken } from '@/lib/gaas/service';
 import { BOT_SERVICE_SECRET } from '@/lib/gaas/secrets';
+import { cleanRating } from '@/lib/gaas/players';
 import type { SessionTokenPayload, MatchConfig, AfkConfig } from '@/lib/gaas/types';
 
 /**
@@ -24,6 +25,8 @@ export interface VerifiedSession {
    * has none: callers then fall back to the id, as they always did. Games register a connection under `displayName ?? playerId`.
    */
   displayName?: string;
+  /** This player's rating in this game, from the verified token (the tenant sent it). Undefined when the token has none. */
+  rating?: number;
   /**
    * 'spectator' for tokens minted by POST /v1/rooms/:roomId/spectate, else
    * 'player'. Set from the verified token, like everything else here — never
@@ -191,6 +194,7 @@ export function attachSessionAuth(namespace: Namespace): void {
       roomCode:  payload.roomCode,
       playerId:  payload.playerId,
       displayName: displayNameFromRoster(payload.players, payload.playerId),
+      rating: ratingFromRoster(payload.players, payload.playerId),
       matchConfig: payload.matchConfig,
       afkConfig: payload.afkConfig,
       gameRules: payload.gameRules,
@@ -259,6 +263,13 @@ export function displayNameFromRoster(players: unknown, playerId: string): strin
   const me = players.find((p) => p && typeof p === 'object' && (p as { id?: unknown }).id === playerId) as { displayName?: unknown } | undefined;
   const name = typeof me?.displayName === 'string' ? me.displayName.trim() : '';
   return name ? name.slice(0, 60) : undefined;
+}
+
+/** This player's own rating out of the token's player list: a whole number from 0 to 5000, or undefined. */
+export function ratingFromRoster(players: unknown, playerId: string): number | undefined {
+  if (!Array.isArray(players)) return undefined;
+  const me = players.find((p) => p && typeof p === 'object' && (p as { id?: unknown }).id === playerId) as { rating?: unknown } | undefined;
+  return cleanRating(me?.rating);
 }
 
 export function requireSession(socket: Socket): VerifiedSession | null {

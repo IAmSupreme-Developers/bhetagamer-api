@@ -121,7 +121,7 @@ export function mintSessionToken(args: {
   // token is minted), but wrong the moment any future code path ever
   // re-mints a token for an already-connected player. Stripped here,
   // explicitly, rather than trusted to stay accidentally-safe.
-  const tokenRoster = args.roster.map(({ id, displayName, isBot, difficulty, botType }) => ({ id, displayName, isBot, difficulty, botType }));
+  const tokenRoster = args.roster.map(({ id, displayName, rating, isBot, difficulty, botType }) => ({ id, displayName, rating, isBot, difficulty, botType }));
 
   const payload: Omit<SessionTokenPayload, 'iat' | 'exp'> = {
     sessionId: args.sessionId,
