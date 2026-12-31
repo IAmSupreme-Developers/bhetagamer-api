@@ -173,15 +173,23 @@ position changes are already reflected in `state`.
 { winner: string | undefined; winners: string[]; reason: string }
 ```
 
-`reason` is currently either `'game_over'` (someone finished all 4
-tokens) or `'afk_timeout'` (a player was forfeited for inactivity — see
-section 4).
+`reason` is currently `'game_over'` (someone finished all 4 tokens),
+`'afk_timeout'` (a player was forfeited for inactivity — see section 4) or
+`'resignation'` (everyone but one group resigned or was forfeited).
 
 ### `ludo:player_forfeited`
 
 ```ts
-{ playerId: string; reason: 'afk_timeout' }
+{ playerId: string; reason: 'afk_timeout' | 'resignation'; state: LudoGameState }
 ```
+
+A player left a match that goes on: they were forfeited for inactivity, or they
+resigned (`game:resign`). Their seat is gone from `state` and from the turn order,
+and the next player's `ludo:turn_clock` follows. A match goes on while two or more
+groups (sides) are still in it and ends when one group is left, so with two
+players a resignation ends the match at once (`game:over`, reason
+`'resignation'`), and with three or four it does not. The one who resigned gets
+this event too and then hears nothing more from the match.
 
 ### `error`
 

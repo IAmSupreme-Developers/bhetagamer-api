@@ -187,40 +187,48 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     safeMarkSessionEnded(roomId, GAME, undefined, 'cancelled', { abortReason: reason, abortedBy: 'tenant' });
   });
 
-  const onAfkForfeit = (roomId: string, loserId: string) => {
-    const room   = gameStateManager.getRoom(roomId);
-    const active = room?.players.filter(p => p.id !== loserId) ?? [];
-    if (active.length <= 1) {
-      emitGameOver(roomId, active[0]?.id, 'afk_timeout');
-      return;
-    }
-
-    // 🐛 gameStateManager.handlePlayerQuit only touches room-level
-    // bookkeeping (room.players/room.currentTurn) — the game state keeps its
-    // OWN players/currentTurn that every roll/move actually reads
-    // from. Without also removing the player from it here, the game keeps the
-    // AFK'd player in rotation forever (nobody ever moves on their
-    // behalf again), so the next real player's rolls get rejected as
-    // "Not your turn" and they'd get wrongly AFK'd too.
-    const gd = room!.gameData as LudoGameData;
+  /**
+   * The GAME's half of a seat leaving the match (an inactivity forfeit, or a resignation): the room's half is
+   * gameStateManager.handlePlayerQuit, done before this by the caller.
+   *
+   * 🐛 handlePlayerQuit only touches room-level bookkeeping (room.players/room.currentTurn) — the game state keeps its OWN
+   * players/currentTurn that every roll/move actually reads from. Without also removing the player from it here, the game keeps
+   * the player in rotation forever (nobody ever moves on their behalf again), so the next real player's rolls get rejected as
+   * "Not your turn" and they'd get wrongly AFK'd too. A resignation used to skip this step.
+   */
+  const dropSeatFromGame = (roomId: string, loserId: string, reason: 'afk_timeout' | 'resignation') => {
+    const room = gameStateManager.getRoom(roomId);
+    if (!room) return;
+    const gd = room.gameData as LudoGameData;
     const removed = removeAction(gd.gameState, loserId, rulesOf(gd));
     if (!removed.ok) {
       // Unreachable unless the stored state is corrupt; end the game cleanly rather than leave it stuck.
-      emitGameOver(roomId, undefined, 'afk_timeout');
+      emitGameOver(roomId, undefined, reason);
       return;
     }
     gd.gameState = removed.state;
     (gd.actions ??= []).push({ type: 'remove', playerId: loserId });
-    gameStateManager.handlePlayerQuit(loserId);
     gameStateManager.setTurn(roomId, gd.gameState.currentTurn);
 
     ns.to(roomId).emit('ludo:player_forfeited', {
-      playerId: loserId, reason: 'afk_timeout', state: gd.gameState,
+      playerId: loserId, reason, state: gd.gameState,
     });
 
-    // Re-arm the clock for whoever's turn it now is (their roll) — nothing else will,
-    // since no move event fired to trigger the usual restart.
-    armClock(roomId, gd, 'roll');
+    // Re-arm the clock for whoever's turn it now is — nothing else will, since no move event fired to trigger the usual
+    // restart. A forfeit always removes the player on turn, so it is a roll; a resignation can come from anyone, and the player
+    // on turn may be halfway through (die rolled, token not yet moved).
+    armClock(roomId, gd, gd.gameState.rolled ? 'move' : 'roll');
+  };
+
+  const onAfkForfeit = (roomId: string, loserId: string) => {
+    // The match goes on while two or more groups (sides) are still in it; with one group left that group has won.
+    if (gameStateManager.groupsRemaining(roomId, loserId) <= 1) {
+      const rest = gameStateManager.getRoom(roomId)?.players.filter(p => p.id !== loserId) ?? [];
+      emitGameOver(roomId, rest[0]?.id, 'afk_timeout');
+      return;
+    }
+    gameStateManager.handlePlayerQuit(loserId);
+    dropSeatFromGame(roomId, loserId, 'afk_timeout');
   };
 
   /**
@@ -260,7 +268,7 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     const { room } = createGameRoom({
       game: GAME, players, sockets, groups,
       namespace: ns, sessionId,
-      initialGameData: { gameState, rules, afkTimeoutMs: afk.rollMs, afkWarnMs: afk.rollWarnMs, afk, botBias, setup: { players: players.map(p => p.id), colors }, actions: [] },
+      initialGameData: { gameState, rules, afkTimeoutEnabled, afkTimeoutMs: afk.rollMs, afkWarnMs: afk.rollWarnMs, afk, botBias, setup: { players: players.map(p => p.id), colors }, actions: [] },
       afk: afkTimeoutEnabled
         ? { event: AFK_WARN_EVENT, enabled: true, onForfeit: onAfkForfeit, config: afkFor(afk, 'roll') }
         : undefined,
@@ -717,6 +725,6 @@ export const initializeLudoHandlers = (io: SocketIOServer) => {
     }, (socketId) => matchmaker.leaveQueueBySocketId(GAME, socketId), (room) => {
       const gd = room.gameData as LudoGameData;
       return { state: gd.gameState, rules: rulesOf(gd), afk: limitsOf(gd), clock: gd.clock ?? null, serverNow: Date.now() };
-    });
+    }, (roomId, playerId) => dropSeatFromGame(roomId, playerId, 'resignation'));
   });
 };

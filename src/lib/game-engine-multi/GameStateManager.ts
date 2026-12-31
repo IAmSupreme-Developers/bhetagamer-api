@@ -515,6 +515,16 @@ class MultiGameStateManager implements RoomStore {
     this.persistRoom(room);
   }
 
+  /**
+   * How many groups (sides) still have a player in the room, not counting `excludingPlayerId`. A group is a player on their own or
+   * a team (the same rule as groupsFromPlayers: an unstamped player is a group of one). A match goes on while this is 2 or more.
+   */
+  groupsRemaining(roomId: string, excludingPlayerId?: string): number {
+    const room = this.rooms.get(roomId);
+    if (!room) return 0;
+    return new Set(room.players.filter(p => p.id !== excludingPlayerId).map(p => p.groupId ?? p.id)).size;
+  }
+
   getGroups(roomId: string): string[][] | null          { return this.rooms.get(roomId)?.groups ?? null; }
   getGroupIndex(roomId: string, playerId: string): number {
     const groups = this.rooms.get(roomId)?.groups;
@@ -692,8 +702,8 @@ class MultiGameStateManager implements RoomStore {
     if (room.state === 'playing' || room.state === 'paused') {
       room.players = room.players.filter(p => p.id !== playerId);
       this.playerRooms.delete(playerId);
-      if (room.players.length === 1)      this.endGame(roomId, room.players[0].id);
-      else if (room.players.length === 0) this.deleteRoom(roomId);
+      if (room.players.length === 0)             this.deleteRoom(roomId);
+      else if (this.groupsRemaining(roomId) <= 1) this.endGame(roomId, room.players[0].id); // one group left: it has won
       else {
         room.currentTurn = room.currentTurn % room.players.length;
         room.state       = 'playing';

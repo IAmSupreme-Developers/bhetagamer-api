@@ -245,7 +245,10 @@ test('every place that hands the turn on goes through armClock, with the right a
   const code = stripComments(handlersSource());
   assert.equal((code.match(/startAfkTimer\(/g) ?? []).length, 1, 'only armClock starts a clock: nothing may bypass its limits and its announcement');
   const calls = [...code.matchAll(/armClock\(\s*[\w.]+,\s*gd,\s*'(roll|move)'\s*\)/g)].map((m) => m[1]);
-  assert.deepEqual(calls.sort(), ['move', 'roll', 'roll', 'roll'], 'forfeit→roll, auto-passed roll→roll, roll with a movable token→move, move→roll');
+  assert.deepEqual(calls.sort(), ['move', 'roll', 'roll'], 'auto-passed roll→roll, roll with a movable token→move, move→roll');
+  // a seat leaving (inactivity forfeit or resignation) hands the turn on too: a forfeit is always a roll, a resignation by someone else can
+  // leave the player on turn with a die rolled and not yet played, which is a MOVE
+  assert.match(code, /armClock\(roomId, gd, gd\.gameState\.rolled \? 'move' : 'roll'\)/, 'a seat leaving re-arms the clock for the player now on turn, for the action they are in');
   assert.match(code, /ludo:turn_clock/, 'the clock is announced to the clients');
 });
 

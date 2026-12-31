@@ -87,6 +87,7 @@ export interface RoomStore {
   setGameData(roomId: string, gameData: BaseGameData): void;
 
   setGroups(roomId: string, groups: string[][]): void;
+  groupsRemaining(roomId: string, excludingPlayerId?: string): number;
   getGroups(roomId: string): string[][] | null;
   getGroupIndex(roomId: string, playerId: string): number;
 

@@ -189,29 +189,35 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     const agd = room.gameData as ChkobeGameData;
     if ((agd.maxAutoMoves ?? 0) > 0 && (agd.autoMoves?.[loserId] ?? 0) < (agd.maxAutoMoves ?? 0) && autoAct(roomId, loserId)) return;
 
-    // With only 2 players left, end the game
-    const activePlayers = room.players.filter(p => p.id !== loserId);
-    if (activePlayers.length <= 1) {
-      emitGameOver(roomId, activePlayers[0]?.id, 'afk_timeout');
+    // The match goes on while two or more groups (sides) are still in it; with one group left that group has won.
+    if (gameStateManager.groupsRemaining(roomId, loserId) <= 1) {
+      emitGameOver(roomId, room.players.filter(p => p.id !== loserId)[0]?.id, 'afk_timeout');
       return;
     }
+    gameStateManager.handlePlayerQuit(loserId);
+    dropSeatFromGame(roomId, loserId, 'afk_timeout');
+  };
 
-    // 🐛 gameStateManager.handlePlayerQuit only touches room-level
-    // bookkeeping (room.players/room.currentTurn) — ChkobeEngine keeps
-    // its OWN internal players/currentTurn/pendingPickup that every
-    // play/draw actually reads from. Without also calling removePlayer
-    // here, the engine keeps the AFK'd player (and their hand) in
-    // rotation forever, so the next real player's moves get rejected as
-    // "Not your turn" and they'd get wrongly AFK'd too.
+  /**
+   * The GAME's half of a seat leaving the match (an inactivity forfeit, or a resignation): the room's half is
+   * gameStateManager.handlePlayerQuit, done before this by the caller.
+   *
+   * 🐛 handlePlayerQuit only touches room-level bookkeeping (room.players/room.currentTurn) — ChkobeEngine keeps
+   * its OWN internal players/currentTurn/pendingPickup that every play/draw actually reads from. Without also calling removePlayer
+   * here, the engine keeps the player (and their hand) in rotation forever, so the next real player's moves get rejected as
+   * "Not your turn" and they'd get wrongly AFK'd too. A resignation used to skip this step.
+   */
+  const dropSeatFromGame = (roomId: string, loserId: string, reason: 'afk_timeout' | 'resignation') => {
+    const room = gameStateManager.getRoom(roomId);
+    if (!room) return;
     const gd = room.gameData as ChkobeGameData;
     gd.engine.removePlayer(loserId);
     logAction(gd, { type: 'remove', playerId: loserId });
     gd.gameState = gd.engine.getState();
-    gameStateManager.handlePlayerQuit(loserId);
     gameStateManager.setTurn(roomId, gd.gameState.currentTurn);
 
     ns.to(roomId).emit('chkobe:player_forfeited', {
-      playerId: loserId, reason: 'afk_timeout', publicState: gd.engine.getPublicState(),
+      playerId: loserId, reason, publicState: gd.engine.getPublicState(),
     });
 
     // Restart AFK timer for next player — nothing else will, since no
@@ -668,7 +674,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
       // exactly as an opponent would — never anyone's cards.
       const gd = room.gameData as ChkobeGameData;
       return { publicState: gd.engine.getPublicState(), rules: gd.engine.getRules(), turnDirection: gd.engine.getRules().turnDirection };
-    });
+    }, (roomId, playerId) => dropSeatFromGame(roomId, playerId, 'resignation'));
   });
 
 };

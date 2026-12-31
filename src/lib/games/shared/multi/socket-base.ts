@@ -140,6 +140,12 @@ export function registerBaseHandlers(
   onReconnectExtra?: (socket: Socket, room: any) => Record<string, unknown>,
   onDisconnectNoRoom?: (socketId: string) => void,
   spectatorJoinState?: (room: { gameData: BaseGameData & Record<string, any> }) => Record<string, unknown>,
+  /**
+   * A game that keeps its OWN list of seats (ludo, chkobe) must take the seat out of its game when someone resigns and the match
+   * goes on (two or more groups still in it), or the game keeps waiting for a player who has left. Called after the room has
+   * already dropped them. Not called when the resignation ends the match. Optional: games with two seats never need it.
+   */
+  onSeatLeft?: (roomId: string, playerId: string) => void,
 ): void {
 
   socket.on('game:resign', (data: { roomId: string; playerId: string }) => {
@@ -152,11 +158,15 @@ export function registerBaseHandlers(
       return;
     }
     clearAfkTimer(data.roomId);
-    // Remove resigning player — if one remains they win, otherwise no winner
+    // Resigning is a forfeit. The match goes on while two or more groups (sides: a player alone, or a team) are still in it and
+    // ends when one group is left: with two players that is at once, with three or four it is not.
     gameStateManager.handlePlayerQuit(data.playerId);
     const updated = gameStateManager.getRoom(data.roomId);
-    if (updated?.players.length === 1) {
-      onGameOver(data.roomId, updated.players[0].id, 'resignation');
+    if (updated?.state === 'finished') {
+      onGameOver(data.roomId, updated.winner ?? updated.players[0]?.id, 'resignation');
+    } else if (updated) {
+      onSeatLeft?.(data.roomId, data.playerId);
+      socket.leave(data.roomId); // after the announcement, which they receive too: from now on they hear nothing from this match
     }
   });
 
