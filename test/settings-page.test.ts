@@ -7,7 +7,7 @@ import { SettingsService } from '../src/lib/settings/service';
 import { MemoryStore } from '../src/lib/settings/memory-store';
 import { isSameOrigin, withoutOwnOrigin } from '../src/lib/settings/origin';
 import {
-  buildChanges, changedKeys, describeError, draftOf, formatValue, groupsOf, isChanged, makeDrafts, noteNeeded, parseDraft,
+  blocksOf, buildChanges, changedKeys, describeError, draftOf, formatValue, gameName, isChanged, makeDrafts, noteNeeded, parseDraft, shownDraft, tableSummary,
 } from '../src/app/admin/settings/_lib/draft';
 import type { SettingView } from '../src/lib/settings/types';
 
@@ -17,37 +17,36 @@ const fresh = async (): Promise<{ list: SettingView[]; svc: SettingsService }> =
 };
 const by = (list: SettingView[], key: string) => list.find((s) => s.key === key)!;
 
-test('a setting becomes a draft an input can hold, and an untouched draft is not a change', async () => {
+test('a setting becomes a draft an input can hold (times in seconds), and an untouched draft is not a change', async () => {
   const { list } = await fresh();
   assert.deepEqual(draftOf(by(list, 'ludo.luck.basePct')), { min: '3', max: '5' });
   assert.equal(draftOf(by(list, 'ludo.luck.mode')), 'off');
-  assert.equal(draftOf(by(list, 'ludo.afk.rollTimeoutMs')), '15000');
+  assert.equal(draftOf(by(list, 'ludo.afk.rollTimeoutMs')), '15'); // saved as 15000 ms, shown as 15 s
   assert.equal(draftOf(by(list, 'ludo.luck.bannerText')), '');
   const drafts = makeDrafts(list);
   assert.deepEqual(changedKeys(list, drafts), []);
   assert.deepEqual(buildChanges(list, drafts), { changes: {}, errors: {} });
 });
 
-test('drafts are read back as typed values; empty or non-numeric number boxes are not values', async () => {
+test('drafts are read back as typed values in the saved unit; empty or non-numeric boxes are not values', async () => {
   const { list } = await fresh();
   const roll = by(list, 'ludo.afk.rollTimeoutMs'), range = by(list, 'ludo.luck.basePct');
-  assert.deepEqual(parseDraft(roll, '20000'), { ok: true, value: 20000 });
-  assert.deepEqual(parseDraft(range, { min: '2.5', max: '6' }), { ok: true, value: { min: 2.5, max: 6 } });
+  assert.deepEqual(parseDraft(roll, '20'), { ok: true, value: 20000 });   // 20 s is saved as 20000 ms
+  assert.deepEqual(parseDraft(roll, '0.5'), { ok: true, value: 500 });
+  assert.deepEqual(parseDraft(range, { min: '2.5', max: '6' }), { ok: true, value: { min: 2.5, max: 6 } }); // percentages are not scaled
   for (const bad of ['', '  ', 'abc', 'NaN', 'Infinity']) assert.equal(parseDraft(roll, bad).ok, false, bad);
   assert.equal(parseDraft(range, { min: '1', max: '' }).ok, false);
   assert.equal(parseDraft(range, '3').ok, false);
   assert.equal(parseDraft(roll, undefined).ok, false);
-  // a box typed into but not readable counts as changed, so the page points at it on save
-  assert.equal(isChanged(roll, ''), true);
-  // typing the same number again is not a change
-  assert.equal(isChanged(roll, '15000'), false);
-  assert.equal(isChanged(roll, '15000.0'), false);
+  assert.equal(isChanged(roll, ''), true);        // a box typed into but not readable counts as changed, so the page points at it
+  assert.equal(isChanged(roll, '15'), false);
+  assert.equal(isChanged(roll, '15.0'), false);
 });
 
-test('only changed settings are sent, each with the updatedAt the page saw; unreadable drafts block the send', async () => {
+test('only changed settings are sent, in the saved unit, each with the updatedAt the page saw; unreadable drafts block the send', async () => {
   const { list, svc } = await fresh();
   const drafts = makeDrafts(list);
-  drafts['ludo.afk.rollTimeoutMs'] = '20000';
+  drafts['ludo.afk.rollTimeoutMs'] = '20';
   drafts['ludo.luck.mode'] = 'catchup';
   assert.deepEqual(buildChanges(list, drafts), {
     changes: {
@@ -57,16 +56,16 @@ test('only changed settings are sent, each with the updatedAt the page saw; unre
     errors: {},
   });
   drafts['ludo.luck.capPct'] = '';
-  const built = buildChanges(list, drafts);
-  assert.deepEqual(Object.keys(built.errors), ['ludo.luck.capPct']);
+  assert.deepEqual(Object.keys(buildChanges(list, drafts).errors), ['ludo.luck.capPct']);
 
-  // after a real save the page sends the new updatedAt, not null
   drafts['ludo.luck.capPct'] = '60';
   const out = await svc.save({ changedBy: 'owner', note: 'n', changes: buildChanges(list, drafts).changes });
   assert.equal(out.status, 200);
   const after = (out.body as { settings: SettingView[] }).settings;
+  assert.equal(by(after, 'ludo.afk.rollTimeoutMs').value, 20000);
   const next = makeDrafts(after);
-  next['ludo.afk.rollTimeoutMs'] = '25000';
+  assert.equal(next['ludo.afk.rollTimeoutMs'], '20');
+  next['ludo.afk.rollTimeoutMs'] = '25';
   const stamp = by(after, 'ludo.afk.rollTimeoutMs').updatedAt;
   assert.ok(stamp);
   assert.equal(buildChanges(after, next).changes['ludo.afk.rollTimeoutMs'].expectedUpdatedAt, stamp);
@@ -80,21 +79,43 @@ test('the note is asked for exactly when a changed setting carries a risk', asyn
   assert.equal(noteNeeded(list, ['ludo.luck.bannerText']), false); // announcing text is not a fairness setting
 });
 
-test('settings are grouped in the order the registry lists them', async () => {
+test('the page is laid out as rows, a closed fine-tuning part and one table per many-games block, in the order the server lists them', async () => {
   const { list } = await fresh();
-  const names = groupsOf(list).map((g) => g.name);
-  assert.deepEqual(names, ['Ludo luck', 'Ludo clocks', 'Matchmaking']);
-  assert.equal(groupsOf(list).reduce((n, g) => n + g.items.length, 0), list.length);
+  const blocks = blocksOf(list);
+  assert.deepEqual(blocks.map((g) => g.name), ['Ludo luck', 'Ludo clocks', 'Matchmaking']);
+  const luck = blocks[0];
+  assert.deepEqual(luck.rows.map((r) => r.key), ['ludo.luck.mode', 'ludo.luck.bannerText']);
+  assert.equal(luck.fine.length, 6);
+  assert.ok(luck.fine.every((s) => s.advanced));
+  const mm = blocks[2].tables[0];
+  assert.equal(mm.name, 'Matchmaking waits');
+  assert.deepEqual(mm.cols, ['Wait before checking groups', 'Wait for the lobby to fill']);
+  assert.ok(mm.games.length >= 9 && mm.games.every((g) => Object.keys(g.cells).length === 2));
+  assert.equal(blocks[2].rows.length, 0);
+  // every setting appears exactly once
+  const seen = [...blocks.flatMap((g) => [...g.rows, ...g.fine, ...g.tables.flatMap((t) => t.games.flatMap((r) => Object.values(r.cells)))])].map((s) => s.key);
+  assert.equal(new Set(seen).size, list.length);
+  assert.equal(seen.length, list.length);
+  const sum = tableSummary(mm);
+  assert.equal(sum.away, 0);
+  assert.equal(sum.allSame, true);
+  assert.equal(sum.line, 'Wait before checking groups: 15 s · Wait for the lobby to fill: 10 s');
 });
 
-test('values read in plain words, with their units', () => {
-  assert.equal(formatValue({ min: 3, max: 5 }, '%'), '3 to 5%');
-  assert.equal(formatValue({ min: 1, max: 5 }, 'x'), '1 to 5×');
-  assert.equal(formatValue(15000, 'ms'), '15000 ms');
+test('values read in plain words, with their units (seconds for times)', async () => {
+  const { list } = await fresh();
+  assert.equal(formatValue({ min: 3, max: 5 }, by(list, 'ludo.luck.basePct')), '3 to 5%');
+  assert.equal(formatValue({ min: 1, max: 5 }, by(list, 'ludo.luck.humanMultiplier')), '1 to 5×');
+  assert.equal(formatValue(15000, by(list, 'ludo.afk.rollTimeoutMs')), '15 s');
+  assert.equal(formatValue(2500, by(list, 'ludo.afk.rollTimeoutMs')), '2.5 s');
   assert.equal(formatValue('catchup'), 'catchup');
   assert.equal(formatValue(''), '(empty)');
   assert.equal(formatValue(null), 'default');
   assert.equal(formatValue(true), 'on');
+  assert.equal(shownDraft(by(list, 'ludo.afk.rollTimeoutMs'), '20'), '20 s');
+  assert.equal(shownDraft(by(list, 'ludo.afk.rollTimeoutMs'), ''), '… s');
+  assert.equal(gameName('tictactoe'), 'Tic-tac-toe');
+  assert.equal(gameName('ludo'), 'Ludo');
 });
 
 test('failures are explained in a sentence the owner can act on', () => {

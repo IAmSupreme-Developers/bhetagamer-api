@@ -73,9 +73,9 @@ export class SettingsService {
   // ── the page's calls ───────────────────────────────────────────────────────
 
   private view(def: SettingDef, row: StoredRow | undefined): SettingView {
-    const { key, group, label, help, type, unit, min, max, step, options, maxLength, appliesTo, risk } = def;
+    const { key, group, label, help, type, unit, min, max, step, options, maxLength, appliesTo, risk, table, advanced, effect } = def;
     return {
-      key, group, label, help, type, unit, min, max, step, options, maxLength, appliesTo, risk,
+      key, group, label, help, type, unit, min, max, step, options, maxLength, appliesTo, risk, table, advanced, effect,
       default: def.default,
       value: row ? row.value : def.default,
       isDefault: !row,
@@ -98,11 +98,13 @@ export class SettingsService {
     return this.defs.map((d) => this.view(d, rows.get(d.key)));
   }
 
+  /** If the saved settings cannot be read (the tables are not set up yet) the page still opens, on the defaults, with a note saying why. */
   async list(): Promise<Answer> {
     try {
       return { status: 200, body: { settings: this.views(await this.loadRows()) } };
     } catch (err) {
-      return unavailable(err);
+      console.error('[settings] store unavailable:', (err as Error).message);
+      return { status: 200, body: { settings: this.views(new Map()), storeError: 'The saved settings cannot be read yet, so these are the defaults. Run script/runtime-settings-schema.sql, then reload. Changes cannot be saved until then.' } };
     }
   }
 

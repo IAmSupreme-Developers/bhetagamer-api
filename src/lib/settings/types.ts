@@ -31,6 +31,12 @@ export interface SettingDef {
   appliesTo: 'next-match' | 'next-read' | 'live';
   /** A change needs a written reason in the note. */
   risk?: 'money' | 'fairness';
+  /** Shown as one cell of a table (rows are games, columns are the settings) instead of a row of its own. */
+  table?: { name: string; row: string; col: string; about?: string };
+  /** Rarely changed: the page keeps it under a collapsed 'Fine tuning'. */
+  advanced?: boolean;
+  /** One plain sentence about what the value does; {value} is replaced by what is typed. */
+  effect?: string;
 }
 
 export interface StoredRow {
@@ -65,6 +71,9 @@ export interface SettingView {
   maxLength?: number;
   appliesTo: SettingDef['appliesTo'];
   risk?: SettingDef['risk'];
+  table?: SettingDef['table'];
+  advanced?: boolean;
+  effect?: string;
   default: SettingValue;
   value: SettingValue;
   isDefault: boolean;

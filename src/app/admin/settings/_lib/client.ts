@@ -22,7 +22,7 @@ async function call<T>(key: string, path: string, init?: { method: string; body?
   return body as T;
 }
 
-export const loadSettings = (key: string) => call<{ settings: SettingView[] }>(key, '/v1/settings');
+export const loadSettings = (key: string) => call<{ settings: SettingView[]; storeError?: string }>(key, '/v1/settings');
 
 export const loadAudit = (key: string, limit = 20) => call<{ entries: AuditEntry[] }>(key, `/v1/settings/audit?limit=${limit}`);
 

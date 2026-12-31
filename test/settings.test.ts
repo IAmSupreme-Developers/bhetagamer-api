@@ -219,7 +219,10 @@ test('a store that cannot be reached: the last values stay, saves and the page a
   assert.equal(await svc.refresh(), false);
   assert.equal(svc.get('ludo.afk.rollTimeoutMs'), 20_000); // kept
   store.failNext = true;
-  assert.equal((await svc.list()).status, 503);
+  const down = await svc.list();
+  assert.equal(down.status, 200); // the page still opens, on the defaults, and says why
+  assert.match((down.body as { storeError: string }).storeError, /cannot be read/);
+  assert.ok((down.body as Body).settings.every((s) => s.isDefault));
   store.failNext = true;
   assert.equal((await save(svc, { 'ludo.afk.rollTimeoutMs': { value: 25_000, expectedUpdatedAt: null } })).status, 503);
   assert.equal(store.rows.get('ludo.afk.rollTimeoutMs')!.value, 20_000);
