@@ -177,6 +177,18 @@ Each game has its OWN `afk.ts` (or package config) that takes the timers and the
 - The end report of EVERY game is built by `resultGroups` (`shared/result-groups.ts`): one group per side, a team wins or loses as a whole, a place belongs to a side. Chess used to build its own copy; it now uses the shared one. Never write a second builder.
 - Observed, not changed (owner's OK needed, it changes what a tenant receives): on a resignation the shared handler takes the resigner's seat out of the room before the match is reported, so tictactoe, connect4, checkers and archery list only the WINNER's side in `game.ended`; chess and pool keep both sides. Pinned in `test/group-games.test.ts` (`REPORT_DROPS_THE_RESIGNER`).
 
+## Every socket handler is guarded (and what that does not do)
+
+- `src/lib/socket/guard.ts`, installed once in `server.ts` right after Socket.IO is created and BEFORE any game registers its namespace, wraps every `socket.on` / `socket.once` of every game (ludo's and fight-arena's too, with no edit to them). A handler that throws or rejects is contained: logged (30 lines a minute at most), the sender gets `error { code: 'BAD_REQUEST' }`, every other player carries on. `server.ts` still shuts down on a truly unhandled error; that policy is deliberate and stays.
+- Why: a live run on 1 Jan 2027 found that ONE logged-in player emitting `matchmaking:join` with a null payload reached `data.playerId`, the rejection was unhandled, and the whole game server exited for every match. The same run found 83 handlers across 8 games that throw on junk (null, numbers, strings, arrays): the guard contains them, but a NEW handler should still refuse a payload it cannot use, and must not rely on the guard. `test/socket-guard.test.ts` sends junk at every event of eight games and fails if anything escapes or if `server.ts` stops installing the guard first.
+- Never look a game up with `REGISTRY[name]` on a plain object: `constructor` and `__proto__` are names every object inherits, so `game=constructor` used to be treated as a game (a 503 after a wait, not a 400). Use `own()` in `game-configs.ts` (`getMatchConfig`, `getGameTable`, `getAfkConfig` do).
+- A signature compared with `crypto.timingSafeEqual` must have its length checked first: it THROWS on different lengths (Katika's webhook answered a forged short signature with a 500 and a stack trace; fixed in katika-server).
+
+## Live runs on the real databases
+
+- The unit tests fake Supabase. `docs/notes/examples/live-run.js` runs every game against the real databases (the game server's and Katika's) through a second server, plays matches to a resignation (no stake, no winner), probes REST and sockets with hostile input, forges Katika webhook signatures, then proves what landed in the database and removes exactly those rows by session id. `anon-key-probe.js` counts what the public anon key can see. The header of `live-run.js` says how to start the second server: Next 16 locks `.next`, so it runs from a COPY of the repo in a temp folder (remove its `node_modules` junction with `cmd /c rmdir` before deleting the copy).
+- Run it after any change to matchmaking, sockets or the database code, and before telling the owner a game is done.
+
 ## Pitfalls already hit
 
 - Quote every path with spaces in scripts; an unquoted backup path once left six deliberate breaks in the source (reverted by hand and checked).
