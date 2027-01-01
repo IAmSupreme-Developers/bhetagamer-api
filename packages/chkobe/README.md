@@ -86,7 +86,7 @@ The match record (`buildMatchRecord`) has only public facts, so it can be shown 
 
 ## Rules (the shipped `CHKOBE_RULES`)
 
-- 2 to 4 players, one or two per team; 7 cards each; the starter card is never a joker or a special card.
+- 2 to 8 players, one to a group; 6 cards each at most (`CHKOBE_MAX_HAND`: 8 players x 6 cards = 48 of the 53 that can be dealt, 7 each would need 56); a tenant may ask for fewer, never more; the starter card is never a joker or a special card.
 - A card matches the top card by suit or by rank. A joker on the pile counts as its colour (red = hearts or diamonds, black = spades or clubs).
 - **Jokers are red or black and are not wild.** A red joker can be played on a red card (hearts, diamonds) and a black joker on a black card (spades, clubs). Either joker can be played on any joker. After a J, the suit it asked for decides (a red joker goes on asked-for hearts or diamonds, a black joker on spades or clubs).
 - **7**: the next player picks up 2. **Joker**: the next player picks up 4. **A**: skips the next player. **J**: wild (unless a pickup is waiting) and names a suit that the next card must match.

@@ -92,26 +92,27 @@ test('a default always lies inside its game\'s table, and a game that plays one 
 test('the defaults of the games whose table is wider than their default are what they always were', () => {
   const pick = (g: string) => { const c = cfg.getMatchConfig(g as any); return [c.groupMinSize, c.groupMaxSize, c.minGroups, c.maxGroups]; };
   assert.deepEqual(pick('ludo'), [1, 1, 2, 4]);
-  assert.deepEqual(pick('chkobe'), [1, 2, 2, 2]);
+  assert.deepEqual(pick('chkobe'), [1, 1, 2, 4], 'private rooms still seat 4');
   assert.deepEqual(pick('fight-arena'), [1, 3, 2, 2]);
 });
 
 test('the tables of ludo and chkobe are their real limits, read from their own packages', async () => {
   const { LUDO_COLORS } = await import('@beta-gamer/ludo');
-  const { CHKOBE_MAX_PLAYERS, CHKOBE_MIN_PLAYERS } = await import('@beta-gamer/chkobe');
+  const { CHKOBE_MAX_HAND, CHKOBE_MAX_PLAYERS, CHKOBE_MIN_PLAYERS } = await import('@beta-gamer/chkobe');
   const ludo = cfg.getGameTable('ludo')!;
   assert.deepEqual(ludo, { groups: { min: 2, max: LUDO_COLORS.length }, groupSize: { min: 1, max: 1 } }, 'one colour per player, four colours');
   const chkobe = cfg.getGameTable('chkobe')!;
-  assert.equal(chkobe.groups.min, CHKOBE_MIN_PLAYERS);
-  assert.equal(chkobe.groups.max, CHKOBE_MAX_PLAYERS, 'as many sides as the deck has players; the deck (dealPlan) refuses what it cannot deal');
-  assert.equal(chkobe.groupSize.min, 1);
+  assert.deepEqual(chkobe, { groups: { min: CHKOBE_MIN_PLAYERS, max: CHKOBE_MAX_PLAYERS }, groupSize: { min: 1, max: 1 } }, '2 to 8 players, one to a group');
+  assert.equal(CHKOBE_MAX_PLAYERS * CHKOBE_MAX_HAND <= 53, true, 'the biggest table can be dealt the biggest hand: 8 x 6 = 48 of the 53 cards that can be dealt');
 });
 
 test('what a tenant asks for is brought back to the table of ludo and chkobe too, and what is played today is left alone', () => {
-  const big = cfg.resolveMatchConfig('chkobe' as any, { groupMaxSize: 2, maxGroups: 4, minGroups: 2 });
-  assert.deepEqual([big.groupMaxSize, big.maxGroups], [2, 4]);
+  const team = cfg.resolveMatchConfig('chkobe' as any, { groupMaxSize: 2, maxGroups: 4, minGroups: 2 });
+  assert.deepEqual([team.groupMaxSize, team.maxGroups], [1, 4], 'chkobe seats one player to a group: a team is brought back to one');
   const all = cfg.resolveMatchConfig('chkobe' as any, { groupMaxSize: 8, maxGroups: 8, minGroups: 2 });
-  assert.deepEqual([all.groupMaxSize, all.maxGroups], [8, 8], 'the same as before (matchmaking bound)');
+  assert.deepEqual([all.groupMaxSize, all.maxGroups], [1, 8], 'up to 8 players');
+  const nine = cfg.resolveMatchConfig('chkobe' as any, { maxGroups: 9 });
+  assert.equal(nine.maxGroups, 8, 'matchmaking and the table agree on 8');
   assert.equal(cfg.resolveMatchConfig('ludo' as any, undefined).maxGroups, 4);
   assert.equal(cfg.resolveMatchConfig('ludo' as any, { maxGroups: 3 }).maxGroups, 3);
   const five = cfg.resolveMatchConfig('ludo' as any, { maxGroups: 8, groupMaxSize: 3 });
@@ -156,8 +157,8 @@ test('gate, hosted starts: every table a game seats is handed over (nothing play
   const fits: Array<[string, number[]]> = [
     ...TWO_SIDES.map((g): [string, number[]] => [g, [1, 1]]),
     ['ludo', [1, 1]], ['ludo', [1, 1, 1]], ['ludo', [1, 1, 1, 1]],
-    ['chkobe', [1, 1]], ['chkobe', [2, 2]], ['chkobe', [1, 1, 1]], ['chkobe', [1, 1, 1, 1]], ['chkobe', [2, 1, 1]], ['chkobe', [3, 1]],
-    ['chkobe', [2, 2, 2, 2]], ['chkobe', [1, 1, 1, 1, 1, 1, 1, 1]],
+    ['chkobe', [1, 1]], ['chkobe', [1, 1, 1]], ['chkobe', [1, 1, 1, 1]], ['chkobe', [1, 1, 1, 1, 1]], ['chkobe', [1, 1, 1, 1, 1, 1, 1]],
+    ['chkobe', [1, 1, 1, 1, 1, 1, 1, 1]],
     ['fight-arena', [3, 3]], ['fight-arena', [2, 2, 2]], ['fight-arena', [1, 1, 1, 1, 1]],
   ];
   for (const [game, sizes] of fits) {
@@ -171,7 +172,7 @@ test('gate, hosted starts: a table the game does not seat is NOT handed over, an
   const refused: Array<[string, number[]]> = [
     ...TWO_SIDES.flatMap((g): Array<[string, number[]]> => [[g, [1]], [g, [1, 1, 1]], [g, [1, 1, 1, 1]], [g, [2, 2]], [g, [2, 1]], [g, [1, 2]]]),
     ['ludo', [1]], ['ludo', [1, 1, 1, 1, 1]], ['ludo', [2, 1]], ['ludo', [2, 2]],
-    ['chkobe', [1]], ['chkobe', [1, 1, 1, 1, 1, 1, 1, 1, 1]], ['chkobe', [9, 1]],
+    ['chkobe', [1]], ['chkobe', [1, 1, 1, 1, 1, 1, 1, 1, 1]], ['chkobe', [2, 2]], ['chkobe', [2, 1, 1]], ['chkobe', [1, 2]], ['chkobe', [9, 1]],
   ];
   for (const [game, sizes] of refused) {
     const r = tryStart(game, sizes);
@@ -265,13 +266,19 @@ test('submit-group refuses a team (422) for every game that seats single players
 });
 
 test('the same requests are NOT refused for a game that can seat them (it gets as far as asking the game: nobody answers here, so 503)', async () => {
-  // chkobe seats three sides and a team of two; ludo seats up to four sides of one player
+  // chkobe seats up to eight single players; ludo seats up to four
   for (const game of ['chkobe', 'ludo']) {
     assert.notEqual((await route('start-match', game, { groupIds: ['a', 'b', 'c'], timeout_ms: 100 })).status, 422, game);
     assert.notEqual((await route('start-match', game, { groupIds: ['a', 'b', 'c', 'd'], timeout_ms: 100 })).status, 422, game);
+    assert.notEqual((await route('submit-group', game, { playerIds: ['x'], timeout_ms: 100 })).status, 422, game);
   }
-  assert.notEqual((await route('submit-group', 'chkobe', { playerIds: ['x', 'y'], timeout_ms: 100 })).status, 422, 'chkobe seats a team of two');
-  assert.notEqual((await route('submit-group', 'ludo', { playerIds: ['x'], timeout_ms: 100 })).status, 422);
+  assert.notEqual((await route('start-match', 'chkobe', { groupIds: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], timeout_ms: 100 })).status, 422, 'chkobe seats eight');
+});
+
+test('chkobe: a team of two is refused at the routes (one player to a group, for now)', async () => {
+  const team = await route('submit-group', 'chkobe', { playerIds: ['x', 'y'], timeout_ms: 100 });
+  assert.equal(team.status, 422);
+  assert.match((await team.json()).error, /chkobe seats 2-8 groups of 1-1 players; a group of 2 players was given/);
 });
 
 test('ludo: five sides or a team of two is refused at the routes too (four colours, one player to a colour: its own default)', async () => {

@@ -75,9 +75,12 @@ class Client {
 /** `shape` = the size of each side, e.g. [2, 2] is two teams of two; every side is one hosted ticket. */
 async function teamMatch(tag: string, shape: number[]) {
   const { default: eventbus } = await import('../src/lib/socket/eventbus');
-  const { resolveMatchConfig } = await import('../src/lib/games/shared/game-configs');
+  const { resolveMatchConfig, GAME_TABLES } = await import('../src/lib/games/shared/game-configs');
   const tenantId = owner.getOwnerTenant().id as string;
-  const config = resolveMatchConfig('chkobe' as any, undefined);
+  // Teams are off in chkobe's shipped table (one player to a group, for now). The team machinery (one side, one place, the end report, a teammate
+  // resigning) is kept working for when team modes come back, so this file turns teams on for ITS OWN process (every test file is its own process).
+  (GAME_TABLES as any).chkobe = { groups: { min: 2, max: 8 }, groupSize: { min: 1, max: 2 } };
+  const config = resolveMatchConfig('chkobe' as any, { groupMaxSize: 2, minGroups: 2, maxGroups: 8 });
   const call = <T>(event: string, extra: Record<string, unknown>) =>
     new Promise<T>((resolve) => (eventbus as any).dispatch(event, { game: 'chkobe', tenantId, config, ...extra, callback: resolve }));
   const sides: Client[][] = [];

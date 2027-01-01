@@ -1,5 +1,6 @@
 import { CHKOBE_RULES as REFERENCE_RULES } from '../reference/rules';
 import type { ChkobeEngine as ReferenceEngine } from '../reference/ChkobeEngine';
+import { CHKOBE_MAX_HAND } from '../src/index';
 import type { ChkobeRules, ChkobeTable } from '../src/index';
 
 export function mulberry32(seed: number): () => number {
@@ -11,6 +12,15 @@ export function mulberry32(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * Makes every Math.random in this test file repeatable. The tests below seed the shuffle of a NEW game, but the original engine also shuffles when it
+ * refills the draw pile in the middle of a game, and that used the real Math.random: so the coverage counts ("more than 5 games ended by this win
+ * condition") changed from run to run and failed now and then. One seed for the whole file makes every run identical.
+ */
+export function seedGlobalRandom(seed: number): void {
+  Math.random = mulberry32(seed);
 }
 
 /** Runs `fn` with Math.random replaced by a seeded generator (the original engine shuffles with Math.random). */
@@ -42,7 +52,10 @@ export function tableOf(engine: ReferenceEngine): ChkobeTable {
   });
 }
 
-const baseRules = (): ChkobeRules => norm(REFERENCE_RULES) as ChkobeRules;
+// The original engine deals 7 cards. The new rules never deal more than 6 (the owner's decision of 1 Jan 2027: 8 players x 6 = 48 of the 53 cards that
+// can be dealt), so both engines are given 6 here and everything else is compared exactly. The one difference is pinned on its own in
+// test/chkobe-deal.test.ts ("the one deliberate difference from the original engine").
+const baseRules = (): ChkobeRules => ({ ...norm(REFERENCE_RULES), initialHandSize: CHKOBE_MAX_HAND }) as ChkobeRules;
 
 export interface Variant {
   name: string;

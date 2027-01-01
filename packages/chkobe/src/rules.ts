@@ -47,17 +47,23 @@ export interface ChkobeRules {
 }
 
 /**
- * The usual table: from 2 players up to 4 groups of 1 to 2 players (8). This is not what decides whether a table can be played: the deck is
- * (see dealPlan in ./deal), which works out how many cards each player gets for ANY number of players and refuses a table it cannot deal.
+ * The table: from 2 to 8 players, one to a group. What really decides whether a number of players can be dealt is the deck (see dealPlan in
+ * ./deal), which works out how many cards each player gets for ANY number of players and refuses a table it cannot deal; 8 is the table the
+ * server seats. At 8 players everyone is dealt 6 cards (8 x 6 = 48 of the 53 cards that can be dealt).
  */
 export const CHKOBE_MIN_PLAYERS = 2;
 export const CHKOBE_MAX_PLAYERS = 8;
+/**
+ * The most cards anyone is dealt at the start. A tenant may ask for fewer, never more. 6 is the largest hand that can be dealt at every table
+ * from 2 to CHKOBE_MAX_PLAYERS: 8 x 6 = 48 cards of the 53 that can be dealt, while 7 each would need 56.
+ */
+export const CHKOBE_MAX_HAND = 6;
 
 export const CHKOBE_RULES: ChkobeRules = {
   maxPlayers: CHKOBE_MAX_PLAYERS,
   minPlayers: CHKOBE_MIN_PLAYERS,
   deck: 'standard52+jokers',
-  initialHandSize: 7,
+  initialHandSize: CHKOBE_MAX_HAND,
   drawOnNoMatch: 1,
   allowPickupStacking: true,
   checkRequired: true,

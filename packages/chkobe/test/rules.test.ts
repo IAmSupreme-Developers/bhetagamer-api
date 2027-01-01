@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CHKOBE_MAX_PLAYERS, CHKOBE_MIN_PLAYERS, CHKOBE_RULES, Chkobe, RULES_VERSION, applyDraw, applyPenalty, applyPlay, canPlay,
+  CHKOBE_MAX_HAND, CHKOBE_MAX_PLAYERS, CHKOBE_MIN_PLAYERS, CHKOBE_RULES, Chkobe, RULES_VERSION, applyDraw, applyPenalty, applyPlay, canPlay,
   declareCheck, drawPlan, isChkobeTable, legalPlays, mustDeclareCheck, removePlayer,
 } from '../src/index';
 import type { Card, ChkobeRules, ChkobeTable, Rank, Suit } from '../src/index';
@@ -61,12 +61,13 @@ function deepFreeze<T>(value: T): T {
 
 // ── The shipped rules ────────────────────────────────────────────────────────────────────────────
 
-test('shipped rules: 2 to 8 players (up to 4 groups of 2; the deck is what really limits a table), 7 cards each, one-card draw, first to empty wins', () => {
+test('shipped rules: 2 to 8 players (one to a group; the deck is what really limits a table), 6 cards each at most, one-card draw, first to empty wins', () => {
   assert.equal(CHKOBE_MIN_PLAYERS, 2);
   assert.equal(CHKOBE_MAX_PLAYERS, 8);
   assert.equal(CHKOBE_RULES.minPlayers, 2);
   assert.equal(CHKOBE_RULES.maxPlayers, 8);
-  assert.equal(CHKOBE_RULES.initialHandSize, 7);
+  assert.equal(CHKOBE_RULES.initialHandSize, 6);
+  assert.equal(CHKOBE_MAX_HAND, 6, '8 players x 6 cards = 48 of the 53 that can be dealt; 7 each would need 56');
   assert.equal(CHKOBE_RULES.drawOnNoMatch, 1);
   assert.equal(CHKOBE_RULES.winCondition, 'first_empty');
   assert.equal(CHKOBE_RULES.turnDirection, 'clockwise');

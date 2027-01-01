@@ -4,7 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ChkobeEngine } from '../src/lib/games/chkobe/ChkobeEngine';
-import { CHKOBE_RULES } from '../src/lib/games/chkobe/rules';
+import { CHKOBE_MAX_HAND, CHKOBE_RULES } from '../src/lib/games/chkobe/rules';
+import { ChkobeEngine as OriginalEngine } from '../packages/chkobe/reference/ChkobeEngine';
+import { CHKOBE_RULES as ORIGINAL_RULES } from '../packages/chkobe/reference/rules';
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`);
 /** Teams of `size` in order: [[p0,p1],[p2,p3],...] */
@@ -33,7 +35,7 @@ test('every table size from 2 to 53 players is dealt: same hand for everyone, no
     const s = e.getState();
     const hands = s.players.map((p) => p.hand.length);
     assert.equal(new Set(hands).size, 1, `n=${n}: everyone has the same number of cards (${hands.join(',')})`);
-    assert.equal(hands[0], Math.min(7, Math.floor(53 / n)), `n=${n}`);
+    assert.equal(hands[0], Math.min(CHKOBE_MAX_HAND, Math.floor(53 / n)), `n=${n}`);
     accountFor(s, `n=${n}`);
     assert.equal(s.discardPile.length, 1);
     const top = s.discardPile[0]!;
@@ -42,10 +44,10 @@ test('every table size from 2 to 53 players is dealt: same hand for everyone, no
   }
 });
 
-test('up to 4 players are dealt exactly as before (7 each), and the rules the engine reports say so', () => {
-  for (const n of [2, 3, 4]) {
+test('every table from 2 to 8 players is dealt 6 each, and the rules the engine reports say so', () => {
+  for (const n of [2, 3, 4, 5, 6, 7, 8]) {
     const e = new ChkobeEngine(CHKOBE_RULES, ids(n));
-    assert.equal(e.getState().players[0]!.hand.length, 7);
+    assert.equal(e.getState().players[0]!.hand.length, 6);
     assert.equal(e.getRules(), CHKOBE_RULES, 'the very same rules object: nothing was changed');
   }
 });
@@ -55,10 +57,22 @@ test('a table of 8 (2v2v2v2 or 1v1v1v1v1v1v1v1) is dealt 6 each and the rules th
     const e = new ChkobeEngine(CHKOBE_RULES, ids(8), groups);
     assert.equal(e.getState().players.every((p) => p.hand.length === 6), true);
     assert.equal(e.getRules().initialHandSize, 6);
-    assert.equal(CHKOBE_RULES.initialHandSize, 7, 'the shipped rules are not touched');
+    assert.equal(CHKOBE_RULES.initialHandSize, 6, 'the shipped rules are not touched');
     assert.ok(e.getState().deck.length <= 5 && e.getState().deck.length >= 0, 'the draw pile is what is left of 54 - 48 - the starter (less any special card passed over)');
     accountFor(e.getState(), '8 players');
   }
+});
+
+test('the one deliberate difference from the original engine: it deals as many cards as its rules say (7 in its own), this one never more than 6', () => {
+  const original = new OriginalEngine(JSON.parse(JSON.stringify(ORIGINAL_RULES)), ['a', 'b', 'c'], [['a'], ['b'], ['c']], {} as never);
+  assert.deepEqual(original.getState().players.map((p) => p.hand.length), [7, 7, 7], 'the original deals 7');
+  for (const asked of [7, 13, 20]) {
+    const next = new ChkobeEngine({ ...CHKOBE_RULES, initialHandSize: asked }, ['a', 'b', 'c']);
+    assert.deepEqual(next.getState().players.map((p) => p.hand.length), [6, 6, 6], `asked for ${asked}, dealt 6`);
+    assert.equal(next.getRules().initialHandSize, 6, 'and the rules it reports say what was dealt');
+  }
+  const fewer = new ChkobeEngine({ ...CHKOBE_RULES, initialHandSize: 4 }, ['a', 'b', 'c']);
+  assert.deepEqual(fewer.getState().players.map((p) => p.hand.length), [4, 4, 4], 'a tenant can ask for fewer');
 });
 
 test('a table the deck cannot deal is refused before anything is built', () => {

@@ -99,18 +99,19 @@ for (const variant of VARIANTS) {
   });
 }
 
-test('the player limits: the package agrees with the rules object, and the matchmaker default (2 groups of up to 2) fits inside what the package allows', () => {
+test('the player limits: the package agrees with the rules object, and the matchmaker default (2 groups of one) fits inside what the package allows', () => {
   assert.equal(CHKOBE_MIN_PLAYERS, CHKOBE_MATCH_CONFIG.minGroups * CHKOBE_MATCH_CONFIG.groupMinSize);
   assert.ok(CHKOBE_MATCH_CONFIG.maxGroups * CHKOBE_MATCH_CONFIG.groupMaxSize <= CHKOBE_MAX_PLAYERS);
-  assert.equal(CHKOBE_MAX_PLAYERS, 8, 'up to 4 groups of 2; a tenant or Katika asks for bigger tables than the default per match');
+  assert.equal(CHKOBE_MAX_PLAYERS, 8, 'a table of up to 8 single players; a tenant or Katika asks for bigger tables than the default per match');
+  assert.equal(CHKOBE_MATCH_CONFIG.groupMaxSize, 1, 'one player to a group');
   assert.equal(CHKOBE_RULES.minPlayers, CHKOBE_MIN_PLAYERS);
   assert.equal(CHKOBE_RULES.maxPlayers, CHKOBE_MAX_PLAYERS);
 });
 
-test('a fresh game deals 7 cards each, a legal starter, and keeps hands out of the public state', () => {
+test('a fresh game deals 6 cards each, a legal starter, and keeps hands out of the public state', () => {
   const engine = withRandom(mulberry32(5), () => new NewEngine(CHKOBE_RULES, ['a', 'b', 'c']));
   const state = engine.getState();
-  assert.deepEqual(state.players.map((p) => p.hand.length), [7, 7, 7]);
+  assert.deepEqual(state.players.map((p) => p.hand.length), [6, 6, 6]);
   assert.equal(state.discardPile.length, 1);
   assert.equal(state.discardPile[0]!.isJoker, false);
   assert.ok(!['7', 'A', 'J'].includes(state.discardPile[0]!.rank), 'the starter is never a special card');

@@ -247,11 +247,14 @@ class Client {
 }
 
 /** `shape` = the size of each side, e.g. [2, 2]; every side is one hosted ticket. `placesPaid` rides in every player's session as the tenant would set it. */
-async function match(tag: string, shape: number[], placesPaid?: number) {
+async function match(tag: string, shape: number[], placesPaid?: number, moreRules?: Record<string, unknown>) {
   const { default: eventbus } = await import('../src/lib/socket/eventbus');
-  const { resolveMatchConfig } = await import('../src/lib/games/shared/game-configs');
+  const { resolveMatchConfig, GAME_TABLES } = await import('../src/lib/games/shared/game-configs');
   const tenantId = owner.getOwnerTenant().id as string;
-  const config = resolveMatchConfig('chkobe' as any, undefined);
+  // Teams are off in chkobe's shipped table (one player to a group, for now). The team machinery (one side, one place, the end report, a teammate
+  // resigning) is kept working for when team modes come back, so this file turns teams on for ITS OWN process (every test file is its own process).
+  (GAME_TABLES as any).chkobe = { groups: { min: 2, max: 8 }, groupSize: { min: 1, max: 2 } };
+  const config = resolveMatchConfig('chkobe' as any, { groupMaxSize: 2, minGroups: 2, maxGroups: 8 });
   const call = <T>(event: string, extra: Record<string, unknown>) =>
     new Promise<T>((resolve) => (eventbus as any).dispatch(event, { game: 'chkobe', tenantId, config, ...extra, callback: resolve }));
   const sides: Client[][] = [];
@@ -261,7 +264,7 @@ async function match(tag: string, shape: number[], placesPaid?: number) {
     const side: Client[] = [];
     for (let k = 0; k < shape[s]!; k++) {
       const id = `${tag}-${'ABCDEFGH'[s]}${k + 1}`;
-      const { session, tokens } = await service.createSession(owner.getOwnerTenant(), 'chkobe', [{ id, displayName: id }], 'live', 'private', 'live', undefined, undefined, placesPaid ? { placesPaid } : undefined);
+      const { session, tokens } = await service.createSession(owner.getOwnerTenant(), 'chkobe', [{ id, displayName: id }], 'live', 'private', 'live', undefined, undefined, placesPaid || moreRules ? { ...(placesPaid ? { placesPaid } : {}), ...(moreRules ?? {}) } : undefined);
       const socket = connect(`http://127.0.0.1:${port}/chkobe`, { path: '/socket/io', auth: { token: tokens[id] }, transports: ['websocket'], reconnection: false });
       const c = new Client(socket, id, session.id as string);
       await new Promise<void>((res, rej) => { socket.on('connect', () => res()); socket.on('connect_error', rej); });
@@ -432,10 +435,19 @@ test('2v2v2v2 (eight players) starts over real sockets: four sides, six cards ea
   assert.equal(won[0].place, 1);
 });
 
-test('1v1v1v1 is dealt 7 each exactly as before, and the rules the players are sent still say 7', async () => {
+test('1v1v1v1 is dealt 6 each (the most anyone is dealt), and the rules the players are sent say 6', async () => {
   const m = await match('gr8', [1, 1, 1, 1]);
-  assert.deepEqual(await handsDealt(m), [7, 7, 7, 7]);
-  for (const c of m.all) assert.equal((await c.next('game:started')).rules.initialHandSize, 7);
+  assert.deepEqual(await handsDealt(m), [6, 6, 6, 6]);
+  for (const c of m.all) assert.equal((await c.next('game:started')).rules.initialHandSize, 6);
+});
+
+test('a tenant can ask for a smaller hand (4), and is brought back to 6 when it asks for more (9): over real sockets, in the rules the players are sent', async () => {
+  const small = await match('gr8a', [1, 1, 1], undefined, { initialHandSize: 4 });
+  assert.deepEqual(await handsDealt(small), [4, 4, 4]);
+  for (const c of small.all) assert.equal((await c.next('game:started')).rules.initialHandSize, 4);
+  const big = await match('gr8b', [1, 1], undefined, { initialHandSize: 9 });
+  assert.deepEqual(await handsDealt(big), [6, 6], 'asked for 9, dealt 6');
+  for (const c of big.all) assert.equal((await c.next('game:started')).rules.initialHandSize, 6);
 });
 
 test('eight singles (1v1v1v1v1v1v1v1): six each, and with places paid the match plays on past the first finisher', async () => {

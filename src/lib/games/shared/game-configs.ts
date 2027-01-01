@@ -49,10 +49,11 @@ export const GAME_TABLES: Readonly<Partial<Record<GameType, Readonly<TableShape>
   football:  TWO_SIDES_OF_ONE,
   // Ludo: one colour per player and the board has four (LUDO_COLORS), one player to a group, which is also its own default. The test pins it.
   ludo:      { groups: { min: 2, max: 4 }, groupSize: { min: 1, max: 1 } },
-  // Chkobe: the DECK decides what it seats (2 to CHKOBE_MAX_PLAYERS = 8 players in all, and chkobe's own start refuses a table the deck
-  // cannot deal: dealPlan). So this entry is as wide as that, and not its default (2 groups of 1-2): a narrower one would refuse tables that
-  // are played today (three or four single players, teams of two). The test pins it against the package's number.
-  chkobe:    { groups: { min: 2, max: 8 }, groupSize: { min: 1, max: 8 } },
+  // Chkobe: 2 to CHKOBE_MAX_PLAYERS (8) players, one to a group (the owner's decision of 1 Jan 2027; team modes come back by widening groupSize
+  // here, once they are played and tested). Everyone is dealt 6 cards or fewer (CHKOBE_MAX_HAND): 8 x 6 = 48 of the 53 cards that can be dealt,
+  // so every table in this range can be dealt, and chkobe's own start still refuses one the deck cannot (dealPlan). The test pins these numbers
+  // against the package's.
+  chkobe:    { groups: { min: 2, max: 8 }, groupSize: { min: 1, max: 1 } },
 };
 
 /** What the game seats, or undefined when matchmaking's own bounds are all it has. */
@@ -111,12 +112,14 @@ export const GAME_MATCH_CONFIGS: Record<GameType, MatchConfig> = {
   connect4: defaultOf('connect4', USUAL_WAITS),
   tictactoe: defaultOf('tictactoe', USUAL_WAITS),
   pool: defaultOf('pool', USUAL_WAITS),
+  // Chkobe aims for 2 to 4 players, one to a group. Private rooms seat groupMaxSize * maxGroups (4, as before); what the game can seat is wider
+  // (GAME_TABLES above: up to 8).
   chkobe: {
     groupMinSize: 1,
-    groupMaxSize: 2,
+    groupMaxSize: 1,
     groupWaitMs:  15_000,
     minGroups:    2,
-    maxGroups:    2,
+    maxGroups:    4,
     lobbyWaitMs:  10_000,
   },
   archery: defaultOf('archery', USUAL_WAITS),

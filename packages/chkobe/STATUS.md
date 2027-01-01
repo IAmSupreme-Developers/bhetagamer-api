@@ -2,6 +2,14 @@
 
 Written 4 Dec 2026. Read this first if you are continuing the work.
 
+## Changed 1 Jan 2027 (0.3.0): a hand of 6 at most, a table of 2 to 8 single players (owner's decision)
+
+- **The most anyone is dealt is 6** (`CHKOBE_MAX_HAND`, exported), and the shipped `initialHandSize` is 6 (it was 7). `dealPlan` brings any hand asked for down to 6 and still cuts it to what the deck can deal. 6 is the largest hand that works at every table from 2 to 8 players (8 x 6 = 48 of the 53 cards that can be dealt; 7 each would need 56). **This is a change players will see: a 1v1 is now dealt 6 cards, not 7.** Version 0.3.0 (0.x: a breaking change goes in the minor; say if you want 1.0.0).
+- **A tenant may ask for fewer** with `gameRules: { initialHandSize: n }` (the server reads it in `src/lib/games/chkobe/hand.ts`; a whole number of 1 or more, brought down to 6; anything else is ignored). Before, a tenant could not set the hand at all.
+- **The table is 2 to 8 players, one to a group** (the server refuses a team at the door for now; `GAME_TABLES.chkobe` in `src/lib/games/shared/game-configs.ts`). The team machinery in this package (one side, one place, a teammate resigning) is unchanged and still tested; it comes back by widening that one entry.
+- **The one deliberate difference from the original engine**: the original deals as many cards as its rules say (7); the new one never more than 6. The comparison tests (`test/differential.test.ts`, `match-record`, `reveal`, and the server's `test/chkobe-engine.test.ts`) give both engines a hand of 6 and compare everything else exactly; the difference itself is pinned in `test/chkobe-deal.test.ts`.
+- **Repeatable tests**: `differential`, `match-record` and `reveal` seeded only the shuffle of a NEW game, so the shuffle that refills the draw pile in the middle of a game used the real `Math.random` and coverage counts ("more than 5 games ended by this win condition") changed from run to run and failed about 1 run in 3 with the new hand. `seedGlobalRandom(1)` at the top of each file makes every run identical. Package suite: 345 of 345, eight runs in a row.
+
 ## What is done (all "ran")
 
 - The package: `canPlay`, `legalPlays`, `mustDeclareCheck`, `applyPlay`, `drawPlan`, `applyDraw`, `applyPenalty`, `declareCheck`, `removePlayer`, `isChkobeTable`, the `Chkobe` class, the shipped `CHKOBE_RULES`, `RULES_VERSION`. Pure, no dependencies, plain JSON. It typechecks (`tsc --noEmit`).

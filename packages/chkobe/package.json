@@ -1,6 +1,6 @@
 {
   "name": "@beta-gamer/chkobe",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Pure Chkobe table rules for beta-gamer: framework-free, shared by servers and any client. The deck and other players' hands stay on the server.",
   "keywords": ["chkobe", "card-game", "game", "rules", "beta-gamer"],
   "type": "module",

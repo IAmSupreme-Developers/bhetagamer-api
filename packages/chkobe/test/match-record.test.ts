@@ -9,7 +9,9 @@ import { ChkobeEngine } from '../reference/ChkobeEngine';
 import type { Suit } from '../reference/ChkobeEngine';
 import { buildMatchRecord, CHKOBE_RULES, RULES_VERSION } from '../src/index';
 import type { ChkobeAction, ChkobeMatchSetup, ChkobeRules } from '../src/index';
-import { VARIANTS, mulberry32, norm, playersFor, tableOf, withRandom } from './helpers';
+import { VARIANTS, mulberry32, norm, playersFor, seedGlobalRandom, tableOf, withRandom } from './helpers';
+
+seedGlobalRandom(1); // every shuffle in this file is repeatable, including the ones in the middle of a game
 
 const SUITS: Suit[] = ['hearts', 'diamonds', 'spades', 'clubs'];
 

@@ -18,6 +18,7 @@ import { registerAbortHook } from '../shared/abort';
 import { ChkobeEngine, ChkobeGameState, Suit } from './ChkobeEngine';
 import { CHKOBE_RULES } from './rules';
 import { finishingPlaces, resolvePlacesPaid } from './places';
+import { resolveHandSize } from './hand';
 import { playStep } from './play-step';
 import { autoCardId, autoSuit, resolveChkobeAfk } from './afk';
 import { hiddenOf, logAction, matchRecordOf, setupOf } from './record';
@@ -53,7 +54,9 @@ function resolveRoomRules(sockets: (Socket | null | undefined)[], sideCount: num
     if (gameRules === undefined && session?.gameRules) gameRules = session.gameRules;
   }
   const placesPaid = resolvePlacesPaid(gameRules, sideCount);
-  return placesPaid === undefined ? CHKOBE_RULES : { ...CHKOBE_RULES, placesPaid };
+  const initialHandSize = resolveHandSize(gameRules);
+  if (placesPaid === undefined && initialHandSize === undefined) return CHKOBE_RULES;
+  return { ...CHKOBE_RULES, ...(placesPaid === undefined ? {} : { placesPaid }), ...(initialHandSize === undefined ? {} : { initialHandSize }) };
 }
 
 interface ChkobeGameData extends BaseGameData, MatchLog {

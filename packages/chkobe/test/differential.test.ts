@@ -13,7 +13,9 @@ import { ChkobeEngine } from '../reference/ChkobeEngine';
 import type { Card, Suit } from '../reference/ChkobeEngine';
 import { applyDraw, applyPenalty, applyPlay, canPlay, declareCheck, drawPlan, legalPlays, removePlayer } from '../src/index';
 import type { ChkobeEvent, ChkobeRules, ChkobeTable } from '../src/index';
-import { VARIANTS, mulberry32, norm, playersFor, tableOf, withRandom } from './helpers';
+import { VARIANTS, mulberry32, norm, playersFor, seedGlobalRandom, tableOf, withRandom } from './helpers';
+
+seedGlobalRandom(1); // every shuffle in this file is repeatable, including the ones in the middle of a game
 
 const SUITS: Suit[] = ['hearts', 'diamonds', 'spades', 'clubs'];
 const GAMES_PER_VARIANT = 120;
