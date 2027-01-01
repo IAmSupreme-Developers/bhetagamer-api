@@ -322,15 +322,9 @@ export class GroupMatchmaker {
    *   reference/inspection, not because anything reads it yet.
    */
   startMatch(game: string, tenantId: string, groups: MatchGroup[], config: MatchConfig, info: MatchStartInfo = { origin: 'hosted' }): void {
-    // The last line of defence: a table the game cannot seat (three sides for a 1v1 game, a team in a game of single players) never reaches
-    // the game, which would leave players out or seat teammates against each other. The REST routes refuse it first with a clear answer;
-    // this catches the socket paths, and tells the players it was not started.
-    const problem = tableProblem(game, { groups: groups.length, groupSize: Math.max(0, ...groups.map((g) => g.players.length)) });
-    if (problem) {
-      console.warn('[matchmaker] refused to start a match: ' + problem);
-      for (const g of groups) for (const p of g.players) if (p.socketId) this.namespace.to(p.socketId).emit('error', { message: problem, code: 'TABLE_NOT_SUPPORTED' });
-      return;
-    }
+    // A table the game does not seat is refused BEFORE the pool is touched, so the tenant can start again with other groups. (handOff below
+    // checks again; that second look is what guarantees no path reaches a game without one.)
+    if (this.refuseUnseatable(game, groups)) return;
 
     const key = this.partitionKey(game, tenantId, config, 'hosted');
     const pool = this.partitions.get(key) ?? [];
@@ -343,6 +337,28 @@ export class GroupMatchmaker {
     const matchId = uuidv4();
     this.hostedMatches.set(matchId, { id: matchId, matchmakingType: 'hosted', tickets: matched, createdAt: Date.now() });
 
+    this.handOff(game, groups, config, info);
+  }
+
+  /**
+   * 🚪 The one gate between the matchmaker and a game. The game's table (GAME_TABLES in shared/game-configs.ts: how many groups, how many
+   * players a group) is checked here, so every game's handlers can trust the table they are handed. A table that does not fit is never
+   * handed over: the players are told (`error`, code TABLE_NOT_SUPPORTED) and the reason is logged. Returns true when refused.
+   */
+  private refuseUnseatable(game: string, groups: MatchGroup[]): boolean {
+    const problem = tableProblem(game, { groups: groups.length, groupSizes: groups.map((g) => g.players.length) });
+    if (!problem) return false;
+    console.warn('[matchmaker] refused to start a match: ' + problem);
+    for (const g of groups) for (const p of g.players) if (p.socketId) this.namespace.to(p.socketId).emit('error', { message: problem, code: 'TABLE_NOT_SUPPORTED' });
+    return true;
+  }
+
+  /**
+   * 🚪 Every match, hosted (startMatch) or from the queue (finishMatch), goes to its game through here and nowhere else: this is the only
+   * place onMatchFound is called, and test/group-games.test.ts fails if that stops being true.
+   */
+  private handOff(game: string, groups: MatchGroup[], config: MatchConfig, info: MatchStartInfo): void {
+    if (this.refuseUnseatable(game, groups)) return;
     this.onMatchFound(game, groups, config, info);
   }
 
@@ -687,6 +703,14 @@ export class GroupMatchmaker {
   }
 
   private finishMatch(key: string, game: string, matched: Ticket[], config: MatchConfig): void {
+    const groups: MatchGroup[] = matched.map(t => ({ id: t.id, players: t.players, rating: 1, createdAt: t.createdAt }));
+    // A table the game does not seat is stopped BEFORE anyone is told they were matched (no "matched" event, no tenant webhook for a match that
+    // will never start). The players are told why, and are let go of, so none is left stuck in the queue. handOff below would refuse it too.
+    if (this.refuseUnseatable(game, groups)) {
+      for (const t of matched) for (const p of t.players) this.playerToPartition.delete(p.playerId);
+      return;
+    }
+
     for (const t of matched) {
       for (const p of t.players) {
         this.namespace.to(p.socketId).emit('matchmaking:matched', {
@@ -706,8 +730,7 @@ export class GroupMatchmaker {
       }
     }
 
-    const groups: MatchGroup[] = matched.map(t => ({ id: t.id, players: t.players, rating: 1, createdAt: t.createdAt }));
-    this.onMatchFound(game, groups, config, { origin: 'queue' });
+    this.handOff(game, groups, config, { origin: 'queue' });
   }
 
   // ── Internal: Timers (auto-queue only, unchanged) ─────────────────

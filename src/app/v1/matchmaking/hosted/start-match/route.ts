@@ -60,9 +60,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Unknown game: ${game}` }, { status: 400 });
     }
 
-    // A game that cannot seat this many sides is told so here, before anything starts (chess, checkers, connect4, tictactoe, pool, archery and
-    // football seat exactly two sides of one player; see GAME_TABLE_LIMITS).
-    const tooBig = tableProblem(game, { groups: groupIds.length });
+    // A game that cannot seat this many sides is told so here, before anything starts (what each game seats is GAME_TABLES in game-configs.ts).
+    // Only "too many" is refused here: "not enough groups" has always been answered below, with a 409, and stays that way. The matchmaker's own
+    // gate, when the match is handed to the game, checks the whole table again.
+    const tooBig = tableProblem(game, { groups: groupIds.length }, 'too-big');
     if (tooBig) return NextResponse.json({ error: tooBig, code: 'table_not_supported' }, { status: 422 });
 
     const TIMEOUT_MS = Math.min(10_000, Math.max(100, body?.timeout_ms ?? 3_000));

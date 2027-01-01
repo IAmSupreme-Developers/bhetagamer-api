@@ -70,8 +70,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Unknown game: ${game}` }, { status: 400 });
     }
 
-    // A game of single players is not given a team (see GAME_TABLE_LIMITS in game-configs.ts).
-    const tooBig = tableProblem(game, { groupSize: playerIds.length });
+    // A game of single players is not given a team (what each game seats is GAME_TABLES in game-configs.ts). Only "too many" is refused here.
+    const tooBig = tableProblem(game, { groupSizes: [playerIds.length] }, 'too-big');
     if (tooBig) return NextResponse.json({ error: tooBig, code: 'table_not_supported' }, { status: 422 });
 
     const TIMEOUT_MS = Math.min(10_000, Math.max(100, body?.timeout_ms ?? 3_000));

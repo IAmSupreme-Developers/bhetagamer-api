@@ -11,51 +11,106 @@
  *   minGroups     — minimum number of promoted groups needed to fire a match
  *   maxGroups     — maximum groups per match; match fires immediately when hit
  *   lobbyWaitMs   — how long to wait for the pool to fill before firing with minGroups
+ *
+ * Two different things live here, on purpose:
+ *   GAME_TABLES        what a game SEATS (groups, and players per group). Fixed on the server, a tenant cannot change it.
+ *   GAME_MATCH_CONFIGS what matchmaking DEFAULTS to (the waits, and which table to aim for inside what the game seats).
+ * A game's own rules (chkobe's card rules, ludo's rules and clocks) are neither: they are the tenant's gameRules, read by that game.
  */
 
 import type { GameType, MatchConfig, AfkConfig } from '../../gaas/types';
 
+// ── What a game seats: its table, written once ─────────────────────────
+//
+// Matchmaking only forms groups; what a group MEANS is each game's own business. A game says HERE how many groups it plays and how many
+// players a group may hold. The numbers are fixed on the server. A tenant cannot change them (its matchConfig is brought back to them, see
+// resolveMatchConfig) and every way a match is started, hosted or from the queue, is checked against them at the one place a match is handed
+// to its game (GroupMatchmaker's handOff). So a game's socket handlers may trust the table they are given.
+//
+// Before this, a table no game could seat was accepted: tictactoe left the third player out without a word, checkers, chess and pool put two
+// teammates against each other, connect4 seated four people in a two-player game, and archery started nothing while answering "started".
+//
+// A game with no entry here seats whatever matchmaking's own bounds allow. That is fight-arena (set aside by the owner on purpose, not
+// forgotten) and subway-runner (one player, no matchmaking). A new game adds its line here; test/group-games.test.ts fails until it does.
+export interface TableShape {
+  groups:    { min: number; max: number };
+  groupSize: { min: number; max: number };
+}
+
+const TWO_SIDES_OF_ONE: Readonly<TableShape> = { groups: { min: 2, max: 2 }, groupSize: { min: 1, max: 1 } };
+
+export const GAME_TABLES: Readonly<Partial<Record<GameType, Readonly<TableShape>>>> = {
+  chess:     TWO_SIDES_OF_ONE,
+  checkers:  TWO_SIDES_OF_ONE,
+  connect4:  TWO_SIDES_OF_ONE,
+  tictactoe: TWO_SIDES_OF_ONE,
+  pool:      TWO_SIDES_OF_ONE,
+  archery:   TWO_SIDES_OF_ONE,
+  football:  TWO_SIDES_OF_ONE,
+  // Ludo: one colour per player and the board has four (LUDO_COLORS), one player to a group, which is also its own default. The test pins it.
+  ludo:      { groups: { min: 2, max: 4 }, groupSize: { min: 1, max: 1 } },
+  // Chkobe: the DECK decides what it seats (2 to CHKOBE_MAX_PLAYERS = 8 players in all, and chkobe's own start refuses a table the deck
+  // cannot deal: dealPlan). So this entry is as wide as that, and not its default (2 groups of 1-2): a narrower one would refuse tables that
+  // are played today (three or four single players, teams of two). The test pins it against the package's number.
+  chkobe:    { groups: { min: 2, max: 8 }, groupSize: { min: 1, max: 8 } },
+};
+
+/** What the game seats, or undefined when matchmaking's own bounds are all it has. */
+export function getGameTable(game: string): Readonly<TableShape> | undefined {
+  return GAME_TABLES[game as GameType];
+}
+
+/**
+ * Why a table of this shape cannot be played by `game`, or null when it can (or the game has no table). Give the number of groups and/or the
+ * size of every group; what is not given is not checked. The words are for a tenant to read.
+ * check 'both' (the default, used where the whole table is known) refuses too many AND too few; 'too-big' refuses only too many, for the REST
+ * routes, where "not enough groups" has always been answered by the game server (409) and is kept that way.
+ */
+export function tableProblem(
+  game: string,
+  table: { groups?: number; groupSizes?: number[] },
+  check: 'both' | 'too-big' = 'both',
+): string | null {
+  const t = getGameTable(game);
+  if (!t) return null;
+  const shape = t.groups.min === t.groups.max && t.groupSize.max === 1
+    ? `${t.groups.max} sides of 1 player`
+    : `${t.groups.min}-${t.groups.max} groups of ${t.groupSize.min}-${t.groupSize.max} players`;
+  const fewToo = check === 'both';
+  const g = table.groups;
+  if (g !== undefined && (g > t.groups.max || g < 1 || (fewToo && g < t.groups.min))) {
+    return `${game} seats ${shape}; ${g} ${g === 1 ? 'group was' : 'groups were'} given`;
+  }
+  for (const n of table.groupSizes ?? []) {
+    if (n > t.groupSize.max || (fewToo && n < t.groupSize.min)) {
+      return `${game} seats ${shape}; a group of ${n} player${n === 1 ? '' : 's'} was given`;
+    }
+  }
+  return null;
+}
+
+/** A game that plays one fixed shape of table aims for exactly that shape: its default is read from the table, not written a second time. */
+function defaultOf(game: GameType, waits: { groupWaitMs: number; lobbyWaitMs: number }): MatchConfig {
+  const t = GAME_TABLES[game];
+  if (!t) throw new Error(`[game-configs] ${game} has no table`);
+  return {
+    groupMinSize: t.groupSize.min,
+    groupMaxSize: t.groupSize.max,
+    groupWaitMs:  waits.groupWaitMs,
+    minGroups:    t.groups.min,
+    maxGroups:    t.groups.max,
+    lobbyWaitMs:  waits.lobbyWaitMs,
+  };
+}
+
+const USUAL_WAITS = { groupWaitMs: 15_000, lobbyWaitMs: 10_000 };
+
 export const GAME_MATCH_CONFIGS: Record<GameType, MatchConfig> = {
-  chess: {
-    groupMinSize: 1,
-    groupMaxSize: 1,
-    groupWaitMs:  15_000,
-    minGroups:    2,
-    maxGroups:    2,
-    lobbyWaitMs:  10_000,
-  },
-  checkers: {
-    groupMinSize: 1,
-    groupMaxSize: 1,
-    groupWaitMs:  15_000,
-    minGroups:    2,
-    maxGroups:    2,
-    lobbyWaitMs:  10_000,
-  },
-  connect4: {
-    groupMinSize: 1,
-    groupMaxSize: 1,
-    groupWaitMs:  15_000,
-    minGroups:    2,
-    maxGroups:    2,
-    lobbyWaitMs:  10_000,
-  },
-  tictactoe: {
-    groupMinSize: 1,
-    groupMaxSize: 1,
-    groupWaitMs:  15_000,
-    minGroups:    2,
-    maxGroups:    2,
-    lobbyWaitMs:  10_000,
-  },
-  pool: {
-    groupMinSize: 1,
-    groupMaxSize: 1,
-    groupWaitMs:  15_000,
-    minGroups:    2,
-    maxGroups:    2,
-    lobbyWaitMs:  10_000,
-  },
+  chess: defaultOf('chess', USUAL_WAITS),
+  checkers: defaultOf('checkers', USUAL_WAITS),
+  connect4: defaultOf('connect4', USUAL_WAITS),
+  tictactoe: defaultOf('tictactoe', USUAL_WAITS),
+  pool: defaultOf('pool', USUAL_WAITS),
   chkobe: {
     groupMinSize: 1,
     groupMaxSize: 2,
@@ -64,14 +119,7 @@ export const GAME_MATCH_CONFIGS: Record<GameType, MatchConfig> = {
     maxGroups:    2,
     lobbyWaitMs:  10_000,
   },
-  archery: {
-    groupMinSize: 1,
-    groupMaxSize: 1,
-    groupWaitMs:  15_000,
-    minGroups:    2,
-    maxGroups:    2,
-    lobbyWaitMs:  10_000,
-  },
+  archery: defaultOf('archery', USUAL_WAITS),
   ludo: {
     groupMinSize: 1,
     groupMaxSize: 1,
@@ -107,67 +155,19 @@ export const GAME_MATCH_CONFIGS: Record<GameType, MatchConfig> = {
     maxGroups:    2,
     lobbyWaitMs:  10_000,
   },
-  football: {
-    // 1v1 only, same shape as checkers/connect4 — FootballEngine.ts is
-    // hardcoded to two sides of one player each, not written generically
-    // for N players per side the way fight-arena's is.
-    groupMinSize: 1,
-    groupMaxSize: 1,
-    groupWaitMs:  15_000,
-    minGroups:    2,
-    maxGroups:    2,
-    lobbyWaitMs:  10_000,
-  },
+  // 1v1 only, same shape as checkers/connect4 — FootballEngine.ts is hardcoded to two sides of one player each, not written generically
+  // for N players per side the way fight-arena's is.
+  football: defaultOf('football', USUAL_WAITS),
 };
 
-// ── What a game can seat ───────────────────────────────────────────────
-//
-// Matchmaking only forms groups; what a group MEANS is each game's own business. A game whose rules are written for exactly two sides of
-// one player (every board game here, archery, pool, football) cannot play a 2v2 or a table of three sides, and must never be handed one:
-// before this, a tenant asking tictactoe for a table of three saw the third player silently left out, checkers and chess put two
-// teammates against each other, and archery started nothing while answering "started". So such a game says what it seats HERE, its own
-// entry, and every way a table gets made (a tenant's matchConfig, a submitted group, a started match) is held to it.
-//
-// A game with no entry seats whatever matchmaking allows (chkobe decides by its deck, ludo and fight-arena by their own engines).
-export interface TableLimits {
-  groups:    { min: number; max: number };
-  groupSize: { min: number; max: number };
-}
-
-const TWO_SIDES_OF_ONE: TableLimits = { groups: { min: 2, max: 2 }, groupSize: { min: 1, max: 1 } };
-
-const GAME_TABLE_LIMITS: Partial<Record<GameType, TableLimits>> = {
-  chess:     TWO_SIDES_OF_ONE,
-  checkers:  TWO_SIDES_OF_ONE,
-  connect4:  TWO_SIDES_OF_ONE,
-  tictactoe: TWO_SIDES_OF_ONE,
-  pool:      TWO_SIDES_OF_ONE,
-  archery:   TWO_SIDES_OF_ONE,
-  football:  TWO_SIDES_OF_ONE,
-};
-
-/** What the game seats, or undefined when matchmaking's own bounds are all it has. */
-export function getTableLimits(game: string): TableLimits | undefined {
-  return GAME_TABLE_LIMITS[game as GameType];
-}
-
-/**
- * Why a table of this shape cannot be played by `game`, or null when it can (or the game has no limits). Give the number of groups and/or the
- * size of the biggest group; what is not given is not checked. The words are for a tenant to read.
- */
-export function tableProblem(game: string, table: { groups?: number; groupSize?: number }): string | null {
-  const limits = getTableLimits(game);
-  if (!limits) return null;
-  const shape = limits.groups.max === limits.groups.min && limits.groupSize.max === 1
-    ? `${limits.groups.max} sides of 1 player`
-    : `${limits.groups.min}-${limits.groups.max} groups of ${limits.groupSize.min}-${limits.groupSize.max} players`;
-  if (table.groups !== undefined && (table.groups > limits.groups.max || table.groups < 1)) {
-    return `${game} seats ${shape}; ${table.groups} groups were given`;
-  }
-  if (table.groupSize !== undefined && table.groupSize > limits.groupSize.max) {
-    return `${game} seats ${shape}; a group of ${table.groupSize} players was given`;
-  }
-  return null;
+// A default table that its own game cannot seat is a mistake in this file: it is caught when the server starts, not by a player.
+for (const game of Object.keys(GAME_TABLES) as GameType[]) {
+  const t = GAME_TABLES[game]!;
+  const c = GAME_MATCH_CONFIGS[game];
+  const inside = !!c
+    && c.groupMinSize >= t.groupSize.min && c.groupMaxSize <= t.groupSize.max
+    && c.minGroups >= t.groups.min && c.maxGroups <= t.groups.max;
+  if (!inside) throw new Error(`[game-configs] the default table of ${game} is outside what it seats`);
 }
 
 /** Convenience getter — throws if game is not registered */
@@ -220,14 +220,14 @@ export function resolveMatchConfig(game: GameType, overrides?: Partial<MatchConf
     lobbyWaitMs:  clamp(overrides.lobbyWaitMs  ?? base.lobbyWaitMs,  BOUNDS.lobbyWaitMs),
   };
 
-  // A game that can only seat one shape of table is never asked for another (see GAME_TABLE_LIMITS above): the request is brought back to
-  // what the game plays, and the tenant sees the resolved values in the session it gets back.
-  const limits = getTableLimits(game);
-  if (limits) {
-    merged.groupMinSize = clamp(merged.groupMinSize, limits.groupSize);
-    merged.groupMaxSize = clamp(merged.groupMaxSize, limits.groupSize);
-    merged.minGroups    = clamp(merged.minGroups,    limits.groups);
-    merged.maxGroups    = clamp(merged.maxGroups,    limits.groups);
+  // What a game seats is fixed (GAME_TABLES above): a request for a different table is brought back to it, whatever the tenant asks, and the
+  // tenant sees the resolved values in the session it gets back.
+  const table = getGameTable(game);
+  if (table) {
+    merged.groupMinSize = clamp(merged.groupMinSize, table.groupSize);
+    merged.groupMaxSize = clamp(merged.groupMaxSize, table.groupSize);
+    merged.minGroups    = clamp(merged.minGroups,    table.groups);
+    merged.maxGroups    = clamp(merged.maxGroups,    table.groups);
   }
 
   // Cross-field sanity — a max below its own min is nonsensical (no

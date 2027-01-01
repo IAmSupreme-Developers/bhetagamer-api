@@ -6,6 +6,7 @@ import { gameStateManager, Player } from '@/lib/game-engine-multi/GameStateManag
 import { GroupMatchmaker } from '@/lib/game-engine-multi/GroupMatchmakerV2';
 import { groupsFromPlayers } from '../../../games/shared/multi/group-utils';
 import { publicPlayers } from '../../shared/multi/seat-guards';
+import { getMatchConfig } from '../../shared/game-configs';
 import type { MatchConfig, MatchGroup, MatchStartInfo } from '@/lib/gaas/types';
 import { RULES_VERSION } from '@beta-gamer/chess';
 import { startMoveTimer } from '../timers';
@@ -14,14 +15,8 @@ import type { ChessGameData } from '../types';
 
 const DEFAULT_ELO = 1200;
 
-export const CHESS_MATCH_CONFIG: MatchConfig = {
-  groupMinSize: 1,
-  groupMaxSize: 1,
-  groupWaitMs: 15_000,
-  minGroups: 2,
-  maxGroups: 2,
-  lobbyWaitMs: 10_000,
-};
+// Chess's matchmaking numbers are the platform's own entry for chess (shared/game-configs.ts): a second copy here could drift from what chess seats.
+export const CHESS_MATCH_CONFIG: MatchConfig = getMatchConfig('chess');
 
 export function startPvPGame(
   socket: Socket,

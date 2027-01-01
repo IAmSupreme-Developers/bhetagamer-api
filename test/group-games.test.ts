@@ -1,10 +1,14 @@
 /**
- * One reading of groups across the games that play two sides of one player each (tictactoe, connect4, checkers, chess, pool, archery; football has the
- * same limits and is checked in part 1 only, its realtime engine is not started here).
+ * One reading of groups across the games: every game has ONE fixed table (GAME_TABLES in shared/game-configs.ts: how many groups, how many players
+ * a group), and a match is checked against it when it is handed to the game. The games that play two sides of one player each (tictactoe, connect4,
+ * checkers, chess, pool, archery; football has the same table and is checked in parts 1 and 2 only, its realtime engine is not started here) cannot
+ * seat a team or a third side; ludo seats 2 to 4 single players (four colours); chkobe whatever its deck can deal; fight-arena is set aside on purpose.
  *
- * Matchmaking only forms groups; what a group means is the game's business. These games cannot seat a team or a third side, so:
- *   part 1  what a tenant can ask for is held to what the game seats (the request is brought back, a table that is too big is named);
- *   part 2  the REST routes refuse such a table with a clear 422 before anything starts;
+ *   part 1  the tables: every game has one or is on the short list without, a default always lies inside its table, ludo and chkobe are pinned to
+ *           their packages, what a tenant can ask for is brought back to the table, and a table that does not fit is named in words;
+ *   part 1b the gate in the matchmaker: hosted starts AND queue starts are held to the table, nothing else reaches a game, and nothing that is
+ *           played today (chkobe with three or four players, ludo with four, teams of two in chkobe) is refused;
+ *   part 2  the REST routes refuse a table that is too big with a clear 422 before anything starts;
  *   part 3  over real sockets: a team cannot be built, a table of three sides is not started (and nobody is left waiting without being told),
  *           and a normal 1v1 still starts and ends, with the end report built the same way for every game (chess used to build its own).
  * Before this, asking tictactoe for three sides left the third player out without a word, checkers, chess and pool put two teammates against each
@@ -21,6 +25,8 @@ process.env.WEBHOOK_URL = 'http://tenant.test/hook';
 process.env.WEBHOOK_SECRET = 'test-webhook-secret';
 
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,6 +36,7 @@ import { NextRequest } from 'next/server';
 // (loaded in before(): the server reads its environment when it is first imported, and imports run before the lines above)
 let cfg: typeof import('../src/lib/games/shared/game-configs');
 let resultGroups: typeof import('../src/lib/games/shared/result-groups').resultGroups;
+let MM: typeof import('../src/lib/game-engine-multi/GroupMatchmakerV2').GroupMatchmaker;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const TWO_SIDES = ['tictactoe', 'connect4', 'checkers', 'chess', 'pool', 'archery', 'football'] as const;
@@ -61,25 +68,175 @@ test('nothing changes for a request that was fine: the same waits, the same defa
   }
 });
 
-test('a game with no limits of its own is left exactly as matchmaking bounds it (chkobe decides by its deck, ludo and fight-arena by their engines)', () => {
-  for (const game of ['chkobe', 'ludo', 'fight-arena']) assert.equal(cfg.getTableLimits(game), undefined, game);
-  const big = cfg.resolveMatchConfig('chkobe' as any, { groupMaxSize: 2, maxGroups: 4, minGroups: 2 });
-  assert.deepEqual([big.groupMaxSize, big.maxGroups], [2, 4]);
-  assert.equal(cfg.resolveMatchConfig('ludo' as any, undefined).maxGroups, 4);
-  assert.equal(cfg.resolveMatchConfig('fight-arena' as any, { groupMaxSize: 3 }).groupMaxSize, 3);
-  assert.equal(cfg.tableProblem('chkobe', { groups: 8, groupSize: 8 }), null);
-  assert.equal(cfg.tableProblem('ludo', { groups: 4, groupSize: 1 }), null);
+test('every game has its table, or is on the short list of games that have none on purpose', () => {
+  const every = Object.keys(cfg.GAME_MATCH_CONFIGS);
+  const withTable = Object.keys(cfg.GAME_TABLES);
+  // fight-arena is set aside by the owner; subway-runner is one player and has no matchmaking. A NEW game is on neither list until its line is
+  // written in GAME_TABLES, and this fails until it is.
+  assert.deepEqual(every.filter((g) => !withTable.includes(g)).sort(), ['fight-arena', 'subway-runner']);
+  for (const g of withTable) assert.ok(every.includes(g), `${g} has a table but no default`);
 });
 
-test('a table that is too big is named in words a tenant can read; a table that fits is not', () => {
+test('a default always lies inside its game\'s table, and a game that plays one shape aims for exactly that shape', () => {
+  for (const [game, t] of Object.entries(cfg.GAME_TABLES)) {
+    const c = cfg.getMatchConfig(game as any);
+    assert.ok(c.groupMinSize >= t!.groupSize.min && c.groupMaxSize <= t!.groupSize.max, `${game} group size`);
+    assert.ok(c.minGroups >= t!.groups.min && c.maxGroups <= t!.groups.max, `${game} groups`);
+  }
   for (const game of TWO_SIDES) {
-    assert.equal(cfg.tableProblem(game, { groups: 2, groupSize: 1 }), null, game);
+    const c = cfg.getMatchConfig(game as any);
+    assert.deepEqual([c.groupMinSize, c.groupMaxSize, c.minGroups, c.maxGroups], [1, 1, 2, 2], game);
+  }
+});
+
+test('the defaults of the games whose table is wider than their default are what they always were', () => {
+  const pick = (g: string) => { const c = cfg.getMatchConfig(g as any); return [c.groupMinSize, c.groupMaxSize, c.minGroups, c.maxGroups]; };
+  assert.deepEqual(pick('ludo'), [1, 1, 2, 4]);
+  assert.deepEqual(pick('chkobe'), [1, 2, 2, 2]);
+  assert.deepEqual(pick('fight-arena'), [1, 3, 2, 2]);
+});
+
+test('the tables of ludo and chkobe are their real limits, read from their own packages', async () => {
+  const { LUDO_COLORS } = await import('@beta-gamer/ludo');
+  const { CHKOBE_MAX_PLAYERS, CHKOBE_MIN_PLAYERS } = await import('@beta-gamer/chkobe');
+  const ludo = cfg.getGameTable('ludo')!;
+  assert.deepEqual(ludo, { groups: { min: 2, max: LUDO_COLORS.length }, groupSize: { min: 1, max: 1 } }, 'one colour per player, four colours');
+  const chkobe = cfg.getGameTable('chkobe')!;
+  assert.equal(chkobe.groups.min, CHKOBE_MIN_PLAYERS);
+  assert.equal(chkobe.groups.max, CHKOBE_MAX_PLAYERS, 'as many sides as the deck has players; the deck (dealPlan) refuses what it cannot deal');
+  assert.equal(chkobe.groupSize.min, 1);
+});
+
+test('what a tenant asks for is brought back to the table of ludo and chkobe too, and what is played today is left alone', () => {
+  const big = cfg.resolveMatchConfig('chkobe' as any, { groupMaxSize: 2, maxGroups: 4, minGroups: 2 });
+  assert.deepEqual([big.groupMaxSize, big.maxGroups], [2, 4]);
+  const all = cfg.resolveMatchConfig('chkobe' as any, { groupMaxSize: 8, maxGroups: 8, minGroups: 2 });
+  assert.deepEqual([all.groupMaxSize, all.maxGroups], [8, 8], 'the same as before (matchmaking bound)');
+  assert.equal(cfg.resolveMatchConfig('ludo' as any, undefined).maxGroups, 4);
+  assert.equal(cfg.resolveMatchConfig('ludo' as any, { maxGroups: 3 }).maxGroups, 3);
+  const five = cfg.resolveMatchConfig('ludo' as any, { maxGroups: 8, groupMaxSize: 3 });
+  assert.deepEqual([five.maxGroups, five.groupMaxSize], [4, 1], 'four colours, one player to a colour');
+  assert.equal(cfg.resolveMatchConfig('fight-arena' as any, { groupMaxSize: 3 }).groupMaxSize, 3, 'set aside: untouched');
+  assert.equal(cfg.resolveMatchConfig('fight-arena' as any, { maxGroups: 8 }).maxGroups, 8, 'set aside: untouched');
+});
+
+test('a table that does not fit is named in words a tenant can read; a table that fits is not', () => {
+  for (const game of TWO_SIDES) {
+    assert.equal(cfg.tableProblem(game, { groups: 2, groupSizes: [1, 1] }), null, game);
     assert.equal(cfg.tableProblem(game, {}), null, 'nothing given, nothing to check');
     assert.match(cfg.tableProblem(game, { groups: 3 })!, new RegExp(`${game} seats 2 sides of 1 player; 3 groups were given`));
     assert.match(cfg.tableProblem(game, { groups: 4 })!, /4 groups were given/);
-    assert.match(cfg.tableProblem(game, { groupSize: 2 })!, /a group of 2 players was given/);
-    assert.ok(cfg.tableProblem(game, { groups: 0 }), 'no group at all is not a table');
+    assert.match(cfg.tableProblem(game, { groupSizes: [1, 2] })!, /a group of 2 players was given/);
+    assert.match(cfg.tableProblem(game, { groups: 1 })!, /1 group was given/, 'too few is a problem too, where the whole table is known');
+    assert.equal(cfg.tableProblem(game, { groups: 1 }, 'too-big'), null, 'the routes leave "not enough groups" to the game server, as always (409)');
+    assert.ok(cfg.tableProblem(game, { groups: 0 }, 'too-big'), 'no group at all is not a table, even where only too-big is asked');
+    assert.ok(cfg.tableProblem(game, { groupSizes: [0] }), 'an empty group is not a group');
   }
+  assert.equal(cfg.tableProblem('fight-arena', { groups: 7, groupSizes: [5, 5] }), null, 'a game with no table is not held to one');
+});
+
+// ───────────────────────────── part 1b: the gate in the matchmaker ─────────────────────────────
+
+function fakeNs() {
+  const sent: Array<{ to: string; event: string; data: any }> = [];
+  const ns = { to: (to: string) => ({ emit: (event: string, data: any) => { sent.push({ to, event, data }); return true; } }) } as any;
+  return { sent, ns };
+}
+const mp = (id: string) => ({ playerId: id, socketId: `sock-${id}`, username: id, rating: 1 });
+const tableOf = (...sizes: number[]) => sizes.map((n, i) => ({ id: `g${i}`, players: Array.from({ length: n }, (_, k) => mp(`p${i}_${k}`)), rating: 1, createdAt: 0 }));
+const tryStart = (game: string, sizes: number[]) => {
+  const { sent, ns } = fakeNs();
+  const handed: number[][] = [];
+  const mm = new MM((_g: string, groups: any[]) => { handed.push(groups.map((g) => g.players.length)); }, ns);
+  mm.startMatch(game, 't1', tableOf(...sizes), cfg.getMatchConfig(game as any));
+  return { handed, errors: sent.filter((e) => e.event === 'error'), all: sent };
+};
+
+test('gate, hosted starts: every table a game seats is handed over (nothing played today is refused)', () => {
+  const fits: Array<[string, number[]]> = [
+    ...TWO_SIDES.map((g): [string, number[]] => [g, [1, 1]]),
+    ['ludo', [1, 1]], ['ludo', [1, 1, 1]], ['ludo', [1, 1, 1, 1]],
+    ['chkobe', [1, 1]], ['chkobe', [2, 2]], ['chkobe', [1, 1, 1]], ['chkobe', [1, 1, 1, 1]], ['chkobe', [2, 1, 1]], ['chkobe', [3, 1]],
+    ['chkobe', [2, 2, 2, 2]], ['chkobe', [1, 1, 1, 1, 1, 1, 1, 1]],
+    ['fight-arena', [3, 3]], ['fight-arena', [2, 2, 2]], ['fight-arena', [1, 1, 1, 1, 1]],
+  ];
+  for (const [game, sizes] of fits) {
+    const r = tryStart(game, sizes);
+    assert.deepEqual(r.handed, [sizes], `${game} ${JSON.stringify(sizes)} should be handed over`);
+    assert.equal(r.errors.length, 0, `${game} ${JSON.stringify(sizes)}`);
+  }
+});
+
+test('gate, hosted starts: a table the game does not seat is NOT handed over, and every player is told why', () => {
+  const refused: Array<[string, number[]]> = [
+    ...TWO_SIDES.flatMap((g): Array<[string, number[]]> => [[g, [1]], [g, [1, 1, 1]], [g, [1, 1, 1, 1]], [g, [2, 2]], [g, [2, 1]], [g, [1, 2]]]),
+    ['ludo', [1]], ['ludo', [1, 1, 1, 1, 1]], ['ludo', [2, 1]], ['ludo', [2, 2]],
+    ['chkobe', [1]], ['chkobe', [1, 1, 1, 1, 1, 1, 1, 1, 1]], ['chkobe', [9, 1]],
+  ];
+  for (const [game, sizes] of refused) {
+    const r = tryStart(game, sizes);
+    const label = `${game} ${JSON.stringify(sizes)}`;
+    assert.deepEqual(r.handed, [], `${label} must not reach the game`);
+    const players = sizes.reduce((a, b) => a + b, 0);
+    assert.equal(r.errors.length, players, `${label}: every one of the ${players} players is told`);
+    for (const e of r.errors) {
+      assert.equal(e.data.code, 'TABLE_NOT_SUPPORTED', label);
+      assert.match(e.data.message, new RegExp(`^${game} seats `), label);
+    }
+  }
+});
+
+test('gate, hosted starts: a refused start leaves the groups in the pool, so the tenant can start again with others', () => {
+  const { ns } = fakeNs();
+  const handed: number[][] = [];
+  const mm = new MM((_g: string, groups: any[]) => { handed.push(groups.map((g) => g.players.length)); }, ns);
+  const config = cfg.getMatchConfig('tictactoe' as any);
+  const groups = tableOf(1, 1, 1);
+  for (const g of groups) mm.submitGroup('tictactoe', 't1', g, config);
+  mm.startMatch('tictactoe', 't1', groups, config);
+  assert.deepEqual(handed, []);
+  assert.equal(mm.getPool('tictactoe', 't1', config).length, 3, 'nothing was taken out of the pool');
+  mm.startMatch('tictactoe', 't1', groups.slice(0, 2), config);
+  assert.deepEqual(handed, [[1, 1]]);
+  assert.equal(mm.getPool('tictactoe', 't1', config).length, 1, 'the two that played left the pool; the third is still there');
+});
+
+test('gate, queue starts: the same table check holds when the queue fills a table (it used to be checked on the hosted path only)', async () => {
+  // Only a hand-made config can make the queue ask tictactoe for three sides (resolveMatchConfig would bring a tenant's request back), which is
+  // why this goes straight to the matchmaker: it is the proof that the queue path itself is held to the table, whatever config it is handed.
+  const bad = fakeNs();
+  const badHanded: number[][] = [];
+  const mmBad = new MM((_g: string, groups: any[]) => { badHanded.push(groups.map((g) => g.players.length)); }, bad.ns);
+  const threeSides = { groupMinSize: 1, groupMaxSize: 1, minGroups: 3, maxGroups: 3, groupWaitMs: 1_000, lobbyWaitMs: 1_000 };
+  for (const id of ['a', 'b', 'c']) mmBad.joinQueue('tictactoe', 't1', mp(id), threeSides);
+
+  // the control: ludo (2 to 4 single players) with four in the queue is a table it seats, and is handed over
+  const ok = fakeNs();
+  const okHanded: number[][] = [];
+  const mmOk = new MM((_g: string, groups: any[]) => { okHanded.push(groups.map((g) => g.players.length)); }, ok.ns);
+  const ludo = { ...cfg.getMatchConfig('ludo' as any), groupWaitMs: 1_000, lobbyWaitMs: 1_000 };
+  for (const id of ['w', 'x', 'y', 'z']) mmOk.joinQueue('ludo', 't1', mp(id), ludo);
+
+  // the queue locks a table in for a 3 second countdown before it starts it
+  assert.ok(await waitFor(() => okHanded.length === 1 && bad.sent.some((e) => e.event === 'error'), 8000), 'both queues reached their start');
+  assert.deepEqual(okHanded, [[1, 1, 1, 1]], 'ludo with four players starts');
+  assert.equal(ok.sent.filter((e) => e.event === 'error').length, 0);
+  assert.equal(ok.sent.filter((e) => e.event === 'matchmaking:matched').length, 4, 'ludo players are told they were matched');
+
+  assert.deepEqual(badHanded, [], 'three sides never reach tictactoe');
+  assert.deepEqual(bad.sent.filter((e) => e.event === 'error').map((e) => e.to).sort(), ['sock-a', 'sock-b', 'sock-c'], 'each of the three is told');
+  assert.equal(bad.sent.find((e) => e.event === 'error')!.data.code, 'TABLE_NOT_SUPPORTED');
+  assert.equal(bad.sent.filter((e) => e.event === 'matchmaking:matched').length, 0, 'nobody is told they were matched to a game that will not start');
+  for (const id of ['a', 'b', 'c']) assert.equal(mmBad.busyReason(id), null, `${id} is not left stuck in the queue`);
+});
+
+test('gate, by construction: onMatchFound is called from exactly one place, and that place checks the table first', () => {
+  const source = readFileSync(join(__dirname, '..', 'src/lib/game-engine-multi/GroupMatchmakerV2.ts'), 'utf8');
+  assert.equal(source.split('this.onMatchFound(').length - 1, 1, 'a second call would be a way to reach a game without the check');
+  const handOff = source.slice(source.indexOf('private handOff('));
+  assert.match(handOff.slice(0, handOff.indexOf('}\n') + 2), /refuseUnseatable\(game, groups\)[\s\S]*this\.onMatchFound\(/, 'handOff checks, then hands over');
+  // the only ways into handOff
+  assert.equal(source.split('this.handOff(').length - 1, 2, 'hosted (startMatch) and queue (finishMatch)');
 });
 
 // ───────────────────────────── part 2: the routes ─────────────────────────────
@@ -108,15 +265,29 @@ test('submit-group refuses a team (422) for every game that seats single players
 });
 
 test('the same requests are NOT refused for a game that can seat them (it gets as far as asking the game: nobody answers here, so 503)', async () => {
+  // chkobe seats three sides and a team of two; ludo seats up to four sides of one player
   for (const game of ['chkobe', 'ludo']) {
     assert.notEqual((await route('start-match', game, { groupIds: ['a', 'b', 'c'], timeout_ms: 100 })).status, 422, game);
-    assert.notEqual((await route('submit-group', game, { playerIds: ['x', 'y'], timeout_ms: 100 })).status, 422, game);
+    assert.notEqual((await route('start-match', game, { groupIds: ['a', 'b', 'c', 'd'], timeout_ms: 100 })).status, 422, game);
   }
+  assert.notEqual((await route('submit-group', 'chkobe', { playerIds: ['x', 'y'], timeout_ms: 100 })).status, 422, 'chkobe seats a team of two');
+  assert.notEqual((await route('submit-group', 'ludo', { playerIds: ['x'], timeout_ms: 100 })).status, 422);
+});
+
+test('ludo: five sides or a team of two is refused at the routes too (four colours, one player to a colour: its own default)', async () => {
+  const five = await route('start-match', 'ludo', { groupIds: ['a', 'b', 'c', 'd', 'e'], timeout_ms: 100 });
+  assert.equal(five.status, 422);
+  assert.match((await five.json()).error, /ludo seats 2-4 groups of 1-1 players; 5 groups were given/);
+  assert.equal((await route('submit-group', 'ludo', { playerIds: ['x', 'y'], timeout_ms: 100 })).status, 422);
+  const nine = await route('start-match', 'chkobe', { groupIds: Array.from({ length: 9 }, (_, i) => `g${i}`), timeout_ms: 100 });
+  assert.equal(nine.status, 422, 'chkobe: more sides than the deck has players');
 });
 
 test('two groups of one go through the gate (the route asks the game; nobody answers here)', async () => {
   for (const game of TWO_SIDES) {
     assert.notEqual((await route('start-match', game, { groupIds: ['a', 'b'], timeout_ms: 100 })).status, 422, game);
+    // one group is "not enough groups": the game server has always answered that with a 409, not the table refusal
+    assert.notEqual((await route('start-match', game, { groupIds: ['a'], timeout_ms: 100 })).status, 422, game + ' (too few is not a table refusal at the route)');
     assert.notEqual((await route('submit-group', game, { playerIds: ['x'], timeout_ms: 100 })).status, 422, game);
   }
 });
@@ -138,6 +309,7 @@ async function waitFor(check: () => boolean, ms = 4000) { const t = Date.now(); 
 before(async () => {
   cfg = await import('../src/lib/games/shared/game-configs');
   resultGroups = (await import('../src/lib/games/shared/result-groups')).resultGroups;
+  MM = (await import('../src/lib/game-engine-multi/GroupMatchmakerV2')).GroupMatchmaker;
   globalThis.fetch = (async (url: any, init?: any) => {
     if (String(url).startsWith('http://tenant.test/')) hooks.push({ event: init.headers['X-BetaGamer-Event'], body: JSON.parse(init.body) });
     return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });

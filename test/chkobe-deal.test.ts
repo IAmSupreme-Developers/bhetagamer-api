@@ -67,21 +67,36 @@ test('a table the deck cannot deal is refused before anything is built', () => {
 });
 
 test('an 8 player table can be played: cards are played and drawn, the draw pile runs out and is refilled, and nobody is ever short', () => {
-  const e = new ChkobeEngine(CHKOBE_RULES, ids(8), teams(8, 2));
-  let moves = 0;
-  for (let i = 0; i < 400 && !e.getState().gameOver; i++) {
+  // A fixed shuffle (the same deal every run). With a real random one, about 1 game in 6 is simply won early (someone empties their hand after
+  // fewer than 50 moves), which made this test fail now and then for no reason. Seed 2 plays 106 moves and refills the pile 7 times.
+  const realRandom = Math.random;
+  let seed = 2;
+  Math.random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  try {
+    const e = new ChkobeEngine(CHKOBE_RULES, ids(8), teams(8, 2));
+    let moves = 0, refills = 0, pile = e.getState().deck.length;
+    for (let i = 0; i < 400 && !e.getState().gameOver; i++) {
+      const s = e.getState();
+      const who = s.players[s.currentTurn]!;
+      const playable = who.hand.find((c) => c.rank !== 'J' && e.playCard(who.id, c.id) === null);
+      if (playable) moves++;
+      else {
+        const d = e.drawCards(who.id);
+        assert.ok(typeof d !== 'string', `draw refused: ${d}`);
+        moves++;
+      }
+      const now = e.getState().deck.length;
+      if (now > pile) refills++;
+      pile = now;
+    }
+    assert.ok(moves > 50, `${moves} moves played`);
+    assert.ok(refills > 0, 'the draw pile ran out and was refilled at least once');
     const s = e.getState();
-    const who = s.players[s.currentTurn]!;
-    const playable = who.hand.find((c) => c.rank !== 'J' && e.playCard(who.id, c.id) === null);
-    if (playable) { moves++; continue; }
-    const d = e.drawCards(who.id);
-    assert.ok(typeof d !== 'string', `draw refused: ${d}`);
-    moves++;
+    const all = [...s.players.flatMap((p) => p.hand), ...s.deck, ...s.discardPile];
+    assert.equal(new Set(all.map((c) => c.id)).size, all.length, 'no card twice after all that');
+  } finally {
+    Math.random = realRandom;
   }
-  assert.ok(moves > 50, `${moves} moves played`);
-  const s = e.getState();
-  const all = [...s.players.flatMap((p) => p.hand), ...s.deck, ...s.discardPile];
-  assert.equal(new Set(all.map((c) => c.id)).size, all.length, 'no card twice after all that');
 });
 
 test('many deals at a very big table never fail and never leave someone short (the deal is shuffled again if only special cards were left)', () => {
