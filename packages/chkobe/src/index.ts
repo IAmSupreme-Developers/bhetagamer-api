@@ -6,6 +6,8 @@ export { buildMatchRecord } from './record';
 export { handsOf, isDeckCard, revealFor, verifyReveal } from './reveal';
 export { Chkobe, isChkobeTable } from './table';
 export { CHKOBE_RULES, CHKOBE_MIN_PLAYERS, CHKOBE_MAX_PLAYERS } from './rules';
+export { CHKOBE_DECK_SIZE, dealPlan } from './deal';
+export type { DealPlan } from './deal';
 export { playerTeam, isTeamFinished, resolveWinnersByScore } from './teams';
 export { RULES_VERSION } from './version';
 export type { ChkobeRules, SpecialCardRule, TurnDirection, WinCondition } from './rules';

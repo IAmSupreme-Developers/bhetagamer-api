@@ -61,11 +61,11 @@ function deepFreeze<T>(value: T): T {
 
 // ── The shipped rules ────────────────────────────────────────────────────────────────────────────
 
-test('shipped rules: 2 to 4 players (the old 4 to 8 was wrong), 7 cards each, one-card draw, first to empty wins', () => {
+test('shipped rules: 2 to 8 players (up to 4 groups of 2; the deck is what really limits a table), 7 cards each, one-card draw, first to empty wins', () => {
   assert.equal(CHKOBE_MIN_PLAYERS, 2);
-  assert.equal(CHKOBE_MAX_PLAYERS, 4);
+  assert.equal(CHKOBE_MAX_PLAYERS, 8);
   assert.equal(CHKOBE_RULES.minPlayers, 2);
-  assert.equal(CHKOBE_RULES.maxPlayers, 4);
+  assert.equal(CHKOBE_RULES.maxPlayers, 8);
   assert.equal(CHKOBE_RULES.initialHandSize, 7);
   assert.equal(CHKOBE_RULES.drawOnNoMatch, 1);
   assert.equal(CHKOBE_RULES.winCondition, 'first_empty');

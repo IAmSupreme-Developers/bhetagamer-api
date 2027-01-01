@@ -9,7 +9,7 @@
  *   - Drawing is never predicted: nobody but the server knows which card comes next.
  */
 import {
-  CHKOBE_MAX_PLAYERS, CHKOBE_RULES, RULES_VERSION, applyPlay, drawPlan, isChkobeTable, legalPlays, mustDeclareCheck,
+  CHKOBE_RULES, RULES_VERSION, applyPlay, drawPlan, isChkobeTable, legalPlays, mustDeclareCheck,
 } from '@beta-gamer/chkobe';
 import type { Card, ChkobeRules, ChkobeTable, Suit } from '@beta-gamer/chkobe';
 
@@ -244,6 +244,9 @@ export function compareRules(server: unknown, client: string = RULES_VERSION): C
 
 // ── Cards as words and symbols ───────────────────────────────────────────────────────────────────
 
+/** Seats in a private room: the server fills a private room to the default match config (2 groups of up to 2). */
+const PRIVATE_ROOM_SEATS = 4;
+
 export const SUITS: readonly Suit[] = ['hearts', 'diamonds', 'spades', 'clubs'];
 const SUIT_SYMBOL: Record<string, string> = { hearts: '♥', diamonds: '♦', spades: '♠', clubs: '♣' };
 export const suitSymbol = (suit: string): string => SUIT_SYMBOL[suit] ?? '';
@@ -467,11 +470,11 @@ export function reduce(state: ClientState, action: Action): ClientState {
     case 'waiting':
       return {
         ...state, phase: 'waiting', resuming: false, notice: null,
-        waiting: { kind: action.kind, roomCode: action.roomCode ?? state.roomCode ?? undefined, needed: CHKOBE_MAX_PLAYERS, ...(action.kind === 'host' ? { playerCount: 1 } : {}) },
+        waiting: { kind: action.kind, roomCode: action.roomCode ?? state.roomCode ?? undefined, needed: PRIVATE_ROOM_SEATS, ...(action.kind === 'host' ? { playerCount: 1 } : {}) },
       };
 
     case 'room_created':
-      return { ...state, roomId: action.roomId, roomCode: action.roomCode, phase: 'waiting', waiting: { kind: 'host', roomCode: action.roomCode, playerCount: 1, needed: CHKOBE_MAX_PLAYERS } };
+      return { ...state, roomId: action.roomId, roomCode: action.roomCode, phase: 'waiting', waiting: { kind: 'host', roomCode: action.roomCode, playerCount: 1, needed: PRIVATE_ROOM_SEATS } };
 
     case 'room_players':
       return state.waiting && (state.waiting.kind === 'host' || state.waiting.kind === 'join')
@@ -505,7 +508,7 @@ export function reduce(state: ClientState, action: Action): ClientState {
       const base: ClientState = { ...state, resuming: false, roomId: p.roomId, players: parsePlayers(p.players, state.players), offlinePlayers: [] };
       if (!table) {
         // A room that has not started yet (a host who reloaded the page): back to waiting for the others.
-        return { ...base, phase: 'waiting', waiting: { kind: 'host', roomCode: state.roomCode ?? undefined, needed: CHKOBE_MAX_PLAYERS } };
+        return { ...base, phase: 'waiting', waiting: { kind: 'host', roomCode: state.roomCode ?? undefined, needed: PRIVATE_ROOM_SEATS } };
       }
       const hand = parseHand(p.hand) ?? [];
       const versions = compareRules(p.rulesVersion);

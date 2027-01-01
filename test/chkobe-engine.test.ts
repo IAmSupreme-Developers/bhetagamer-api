@@ -99,9 +99,10 @@ for (const variant of VARIANTS) {
   });
 }
 
-test('the player limits come from one place: the package agrees with the matchmaker config and the rules object', () => {
+test('the player limits: the package agrees with the rules object, and the matchmaker default (2 groups of up to 2) fits inside what the package allows', () => {
   assert.equal(CHKOBE_MIN_PLAYERS, CHKOBE_MATCH_CONFIG.minGroups * CHKOBE_MATCH_CONFIG.groupMinSize);
-  assert.equal(CHKOBE_MAX_PLAYERS, CHKOBE_MATCH_CONFIG.maxGroups * CHKOBE_MATCH_CONFIG.groupMaxSize);
+  assert.ok(CHKOBE_MATCH_CONFIG.maxGroups * CHKOBE_MATCH_CONFIG.groupMaxSize <= CHKOBE_MAX_PLAYERS);
+  assert.equal(CHKOBE_MAX_PLAYERS, 8, 'up to 4 groups of 2; a tenant or Katika asks for bigger tables than the default per match');
   assert.equal(CHKOBE_RULES.minPlayers, CHKOBE_MIN_PLAYERS);
   assert.equal(CHKOBE_RULES.maxPlayers, CHKOBE_MAX_PLAYERS);
 });

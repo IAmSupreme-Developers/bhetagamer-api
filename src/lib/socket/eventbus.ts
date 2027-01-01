@@ -46,7 +46,8 @@ export interface HostedStartMatchPayload {
   tenantId:  string;
   config:    MatchConfig;
   groupIds:  string[];
-  callback:  (result: { groupCount: number } | null) => void;
+  /** `null`: not enough of the given groups. `{ error }`: the groups are there but the game cannot start with them (e.g. chkobe cannot deal that many players). */
+  callback:  (result: { groupCount: number } | { error: string; message: string } | null) => void;
 }
 
 /**

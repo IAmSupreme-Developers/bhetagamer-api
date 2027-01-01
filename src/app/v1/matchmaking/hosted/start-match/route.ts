@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
 
     const TIMEOUT_MS = Math.min(10_000, Math.max(100, body?.timeout_ms ?? 3_000));
 
-    const result = await new Promise<{ groupCount: number } | null | 'timeout'>((resolve) => {
+    const result = await new Promise<{ groupCount: number } | { error: string; message: string } | null | 'timeout'>((resolve) => {
       const timer = setTimeout(() => resolve('timeout'), TIMEOUT_MS);
       const payload: HostedStartMatchPayload = {
         game,
@@ -78,6 +78,10 @@ export async function POST(req: NextRequest) {
     }
     if (result === null) {
       return NextResponse.json({ error: 'Not enough valid groups among the given groupIds' }, { status: 409 });
+    }
+
+    if ('error' in result) {
+      return NextResponse.json({ error: result.message, code: result.error }, { status: 422 });
     }
 
     return NextResponse.json(result);

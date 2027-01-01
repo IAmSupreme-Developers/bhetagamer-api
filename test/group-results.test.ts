@@ -260,7 +260,7 @@ async function match(tag: string, shape: number[], placesPaid?: number) {
     const t = await call<{ ticketId: string }>('hosted:create_ticket_request', {});
     const side: Client[] = [];
     for (let k = 0; k < shape[s]!; k++) {
-      const id = `${tag}-${'ABCD'[s]}${k + 1}`;
+      const id = `${tag}-${'ABCDEFGH'[s]}${k + 1}`;
       const { session, tokens } = await service.createSession(owner.getOwnerTenant(), 'chkobe', [{ id, displayName: id }], 'live', 'private', 'live', undefined, undefined, placesPaid ? { placesPaid } : undefined);
       const socket = connect(`http://127.0.0.1:${port}/chkobe`, { path: '/socket/io', auth: { token: tokens[id] }, transports: ['websocket'], reconnection: false });
       const c = new Client(socket, id, session.id as string);
@@ -407,4 +407,51 @@ test('2v2 where the tenant asks for 2 places: two sides can only decide one, so 
   const groups = ended(m)[0].result.groups;
   assert.equal(groups.length, 2);
   assert.deepEqual(groups.map((g: any) => g.place).filter((x: any) => x !== undefined), [1]);
+});
+
+// ── bigger tables: the deck decides how many cards each player gets, and any shape of table starts ──
+
+const handsDealt = async (m: Match) => Promise.all(m.all.map(async (c) => (await c.next('game:started', 8000)).hand.length as number));
+
+test('2v2v2v2 (eight players) starts over real sockets: four sides, six cards each, and the rules the players are sent say 6', async () => {
+  const m = await match('gr7', [2, 2, 2, 2]);
+  assert.equal(m.room().players.length, 8);
+  assert.equal(gsm.groupsRemaining(m.roomId), 4);
+  assert.deepEqual(await handsDealt(m), [6, 6, 6, 6, 6, 6, 6, 6]);
+  assert.equal(m.rules.placesPaid, undefined);
+  for (const c of m.all) assert.equal((await c.next('game:started')).rules.initialHandSize, 6);
+  // played to the end: four sides reported, the winning team whole, one place
+  const who = await finishOnTurn(m);
+  assert.ok(await waitFor(() => ended(m).length === 1));
+  const groups = ended(m)[0].result.groups;
+  assert.equal(groups.length, 4);
+  assert.deepEqual(groups.map((g: any) => g.players.length), [2, 2, 2, 2]);
+  const won = groups.filter((g: any) => g.won);
+  assert.equal(won.length, 1);
+  assert.ok(won[0].players.some((p: any) => p.id === who));
+  assert.equal(won[0].place, 1);
+});
+
+test('1v1v1v1 is dealt 7 each exactly as before, and the rules the players are sent still say 7', async () => {
+  const m = await match('gr8', [1, 1, 1, 1]);
+  assert.deepEqual(await handsDealt(m), [7, 7, 7, 7]);
+  for (const c of m.all) assert.equal((await c.next('game:started')).rules.initialHandSize, 7);
+});
+
+test('eight singles (1v1v1v1v1v1v1v1): six each, and with places paid the match plays on past the first finisher', async () => {
+  const m = await match('gr9', [1, 1, 1, 1, 1, 1, 1, 1], 3);
+  assert.deepEqual(await handsDealt(m), [6, 6, 6, 6, 6, 6, 6, 6]);
+  assert.equal(m.rules.placesPaid, 3);
+  const order: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const who = onTurn(m);
+    assert.ok(!order.includes(who));
+    order.push(await finishOnTurn(m, who));
+    if (i < 2) assert.equal(ended(m).length, 0, `${i + 1} of 3 places decided: still on`);
+  }
+  assert.ok(await waitFor(() => ended(m).length === 1, 6000));
+  const groups = ended(m)[0].result.groups;
+  assert.equal(groups.length, 8);
+  const placed = groups.filter((g: any) => g.place !== undefined).sort((a: any, b: any) => a.place - b.place);
+  assert.deepEqual(placed.map((g: any) => g.id).slice(0, 3), order, 'the first three places are the finishing order');
 });

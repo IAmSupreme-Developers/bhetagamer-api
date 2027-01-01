@@ -46,9 +46,12 @@ export interface ChkobeRules {
   placesPaid?: number;
 }
 
-/** Players needed to start / allowed at a table: 2 groups of 1 to 2 players, as the server's match config says. */
+/**
+ * The usual table: from 2 players up to 4 groups of 1 to 2 players (8). This is not what decides whether a table can be played: the deck is
+ * (see dealPlan in ./deal), which works out how many cards each player gets for ANY number of players and refuses a table it cannot deal.
+ */
 export const CHKOBE_MIN_PLAYERS = 2;
-export const CHKOBE_MAX_PLAYERS = 4;
+export const CHKOBE_MAX_PLAYERS = 8;
 
 export const CHKOBE_RULES: ChkobeRules = {
   maxPlayers: CHKOBE_MAX_PLAYERS,

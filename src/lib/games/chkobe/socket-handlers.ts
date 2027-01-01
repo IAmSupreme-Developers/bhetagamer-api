@@ -22,7 +22,7 @@ import { playStep } from './play-step';
 import { autoCardId, autoSuit, resolveChkobeAfk } from './afk';
 import { hiddenOf, logAction, matchRecordOf, setupOf } from './record';
 import type { MatchLog } from './record';
-import { RULES_VERSION } from '@beta-gamer/chkobe';
+import { RULES_VERSION, dealPlan } from '@beta-gamer/chkobe';
 import type { BotBiasMap } from '../shared/bot-bias';
 
 const GAME: GameType = 'chkobe';
@@ -324,7 +324,15 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     // The AFK limits of THIS match: the tenant's gameRules / afkConfig, bounded, else the fixed numbers (120 s, warning at 90 s).
     const afk = resolveRoomChkobeAfk(sockets);
     const rules = resolveRoomRules(sockets, resolvedGroups.length);
-    const engine = new ChkobeEngine(rules, players.map(p => p.id), resolvedGroups, botBias);
+    // A table the deck cannot deal (too many players for one card each and a card to play over) does not start: nobody is left in a half-dealt match.
+    let engine: ChkobeEngine;
+    try {
+      engine = new ChkobeEngine(rules, players.map(p => p.id), resolvedGroups, botBias);
+    } catch (err) {
+      console.error(`[${GAME}] this table cannot be started (${players.length} players):`, err instanceof Error ? err.message : err);
+      for (const s of sockets) s?.emit('error', { message: 'This table cannot be dealt, so the match was not started', code: 'CANNOT_START' });
+      return;
+    }
     const gameState = engine.getState();
 
     const { room } = createGameRoom({
@@ -346,7 +354,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
         players: publicPlayers(room.players),
         hand: gameState.players[i].hand,
         publicState: engine.getPublicState(players[i].id),
-        rules,
+        rules: engine.getRules(), // the shipped rules, with the hand size this table was really dealt (7 up to 7 players; fewer at bigger tables)
         turnDirection: CHKOBE_RULES.turnDirection,
         // Additive: lets a client check its @beta-gamer/chkobe against the server's (old apps ignore it).
         rulesVersion: RULES_VERSION,
@@ -410,6 +418,10 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     const pool = matchmaker.getPool(GAME, tenantId, config);
     const groups = pool.filter((g) => groupIds.includes(g.id));
     if (groups.length < config.minGroups) { callback(null); return; }
+    // Said before anything starts: a table the deck cannot deal is refused, not started.
+    const seats = groups.reduce((n, g) => n + g.players.length, 0);
+    const plan = dealPlan(seats, CHKOBE_RULES.initialHandSize);
+    if (!plan.ok) { callback({ error: 'cannot_deal', message: `A chkobe table of ${seats} players cannot be dealt (${plan.reason})` }); return; }
     matchmaker.startMatch(GAME, tenantId, groups, config, { origin: 'hosted_rest' });
     callback({ groupCount: groups.length });
   });

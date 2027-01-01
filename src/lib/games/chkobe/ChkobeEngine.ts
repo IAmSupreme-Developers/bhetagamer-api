@@ -5,7 +5,7 @@
  * Do not add table rules to this file.
  */
 import {
-  applyPlay, canPlay as tableCanPlay, declareCheck as tableDeclareCheck, drawPlan, removePlayer as tableRemovePlayer, applyDraw,
+  applyPlay, canPlay as tableCanPlay, declareCheck as tableDeclareCheck, drawPlan, removePlayer as tableRemovePlayer, applyDraw, dealPlan,
 } from '@beta-gamer/chkobe';
 import type { Card, ChkobeTable, PendingPickup, Rank, Suit } from '@beta-gamer/chkobe';
 import type { ChkobeRules } from './rules';
@@ -64,13 +64,27 @@ export class ChkobeEngine {
   private botBias: BotBiasMap;
 
   constructor(rules: ChkobeRules, playerIds: string[], groups: string[][] = [], botBias: BotBiasMap = {}) {
-    this.rules = rules;
+    // Every player is dealt the same number of cards: the rules' 7, or fewer when the deck cannot give 7 to everyone (see dealPlan). A table that
+    // cannot be dealt at all throws here, before anything exists, so a match never starts half-dealt.
+    const plan = dealPlan(playerIds.length, rules.initialHandSize);
+    if (!plan.ok) throw new Error(`chkobe_cannot_deal:${plan.reason}`);
+    this.rules = plan.handSize === rules.initialHandSize ? rules : { ...rules, initialHandSize: plan.handSize };
     this.groups = groups.length > 0 ? groups : playerIds.map(id => [id]); // default: every player is their own team
     this.botBias = botBias;
     this.state = this.initState(playerIds);
   }
 
   private initState(playerIds: string[]): ChkobeGameState {
+    // The first shuffle is used whenever it gives a card to play over, which at any ordinary table is always. Only at a very big table, where very few
+    // cards are left after dealing, can the leftovers be all special cards; then the deck is shuffled and dealt again.
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const state = this.dealOnce(playerIds);
+      if (state) return state;
+    }
+    throw new Error('chkobe_cannot_deal:no_starter');
+  }
+
+  private dealOnce(playerIds: string[]): ChkobeGameState | null {
     const deck = shuffle(buildDeck());
     const players: PlayerState[] = playerIds.map(id => ({ id, hand: [], declaredCheck: false }));
 
@@ -80,8 +94,9 @@ export class ChkobeEngine {
     }
 
     // Flip first card — skip jokers/specials as starter
-    let starter: Card;
-    do { starter = deck.pop()!; } while (starter.isJoker || starter.rank in this.rules.specialCards);
+    let starter: Card | undefined;
+    do { starter = deck.pop(); } while (starter && (starter.isJoker || starter.rank in this.rules.specialCards));
+    if (!starter) return null; // what was left after dealing was all special cards
     const discardPile = [starter];
 
     return {
