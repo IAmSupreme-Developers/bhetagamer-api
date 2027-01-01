@@ -273,7 +273,7 @@ export const initializePoolHandlers = (io: SocketIOServer) => {
       const elo      = data.elo || 1200;
 
       // Same tenant-isolation reasoning as every other game's
-      // matchmaking:join — see GroupMatchmaker.ts's partitionKey
+      // matchmaking:join — see GroupMatchmakerV2.ts's partitionKey
       // docstring. Falls back to a shared sentinel when no sessionId
       // was provided.
       let tenantId = '__no_session__';

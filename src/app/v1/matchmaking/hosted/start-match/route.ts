@@ -27,7 +27,7 @@ export const runtime = 'nodejs';
  *   - query: `game` (required)
  *   - body.groupIds: string[] (required) — which groups from THIS
  *     tenant's own hosted pool to match together (tenant-scoped
- *     automatically via ctx.tenant.id — see GroupMatchmaker.ts's
+ *     automatically via ctx.tenant.id — see GroupMatchmakerV2.ts's
  *     hostedKey partitioning)
  *   - body.matchConfig?: Partial<MatchConfig>
  *   - body.timeout_ms?: number — bounded 100ms–10s

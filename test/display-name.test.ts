@@ -60,9 +60,6 @@ test('every game registers a hosted connection under the display name, falling b
     assert.match(code, /registerConnection\(connSession\.playerId, socket\.id, connSession\.displayName \?\? connSession\.playerId, connSession\.sessionId\)/, g);
     assert.doesNotMatch(code, /registerConnection\(connSession\.playerId, socket\.id, connSession\.playerId/, `${g} still uses the id as the name`);
   }
-  const shared = src('src/lib/games/shared/multi/matchmaking.ts');
-  assert.match(shared, /registerConnection\(session\.playerId, socket\.id, session\.displayName \?\? session\.playerId\)/);
-  assert.doesNotMatch(shared, /registerConnection\(session\.playerId, socket\.id, session\.playerId\)/);
 });
 
 test('no game was left out: every game folder that registers hosted connections is in the list above', () => {

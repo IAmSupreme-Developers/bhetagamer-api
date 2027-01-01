@@ -8,7 +8,7 @@ import { tableProblem } from '../games/shared/game-configs';
 /**
  * 📄 FILE PURPOSE
  * ────────────────────────────────────────────────────────────────────
- * V2 — unifies what the original GroupMatchmaker.ts kept as two
+ * The matchmaker. It unifies what the original one (since removed) kept as two
  * genuinely separate systems (auto-queue Tickets in `partitions`, and
  * hosted MatchGroups in a completely separate `hostedPool`) into ONE
  * model. Both are now Tickets, living in the same `partitions` map —
@@ -33,11 +33,8 @@ import { tableProblem } from '../games/shared/game-configs';
  * underlying object and mechanism, isolated by construction, not by
  * remembering to keep two systems apart.
  *
- * 🔄 MIGRATION NOTE: this file exists ALONGSIDE the original
- * GroupMatchmaker.ts, not in place of it. Each game switches its own
- * import to this file one at a time, gets tested, then the next game
- * moves. The old file is only deleted once every game has migrated.
- * Checkers is the first.
+ * 🔄 The original GroupMatchmaker.ts (and shared/multi/matchmaking.ts, its only user, which no game imported any more) were deleted once every
+ * game had moved to this file. The name "V2" stays because every game's import (ludo's and fight-arena's too) spells it.
  */
 
 /**

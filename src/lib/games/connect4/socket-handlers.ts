@@ -318,7 +318,7 @@ export const initializeConnect4Handlers = (io: SocketIOServer) => {
       const player: Player = { id: playerId, socketId: socket.id, username: data.username, elo: data.elo ?? DEFAULT_ELO };
 
       // Same tenant-isolation reasoning as every other game's
-      // matchmaking:join — see GroupMatchmaker.ts's partitionKey
+      // matchmaking:join — see GroupMatchmakerV2.ts's partitionKey
       // docstring. Falls back to a shared sentinel when no sessionId
       // was provided.
       let tenantId = '__no_session__';
