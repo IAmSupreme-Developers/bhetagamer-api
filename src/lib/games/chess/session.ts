@@ -2,6 +2,7 @@ import { gameStateManager } from '@/lib/game-engine-multi/GameStateManager';
 import type { ChessGameData } from './types';
 import type { GameResult, GameResultGroup } from '../../gaas/types';
 import { matchRecordOf } from './record';
+import { resultGroups } from '../shared/result-groups';
 
 export function markSessionEnded(
   roomId: string,
@@ -27,18 +28,15 @@ export function markSessionEnded(
 
   const duration = room ? Math.floor((Date.now() - room.createdAt) / 1000) : 0;
 
-  const groups: GameResultGroup[] = (room?.players ?? []).map(p => ({
-    id: p.id,
-    players: [{ id: p.id, displayName: p.username }],
-    won: winner ? p.id === winner : false,
-  }));
+  // The same builder every game uses (shared/result-groups.ts), so chess is read the way every other game is.
+  const groups: GameResultGroup[] = resultGroups(room?.players ?? [], winner);
 
   // The match record the tenant keeps: every action, the setup, the whole game's PGN and the final position (see record.ts).
   let record: Record<string, unknown> | undefined;
   try { record = gameData ? matchRecordOf(gameData, { winner, reason }) : undefined; } catch (err) { console.error('[chess] building the webhook record failed:', err); }
 
   const result: GameResult = {
-    winnerGroupId: winner ?? undefined,
+    winnerGroupId: groups.find((g) => g.won)?.id ?? winner ?? undefined,
     reason: reason as GameResult['reason'],
     duration,
     groups,

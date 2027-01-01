@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { MatchPlayer, MatchGroup, MatchConfig, GameType, MatchStartInfo } from '../gaas/types';
 import { dispatchWebhook } from '../gaas/events';
 import { gameStateManager } from './GameStateManager';
+import { tableProblem } from '../games/shared/game-configs';
 
 /**
  * 📄 FILE PURPOSE
@@ -321,6 +322,16 @@ export class GroupMatchmaker {
    *   reference/inspection, not because anything reads it yet.
    */
   startMatch(game: string, tenantId: string, groups: MatchGroup[], config: MatchConfig, info: MatchStartInfo = { origin: 'hosted' }): void {
+    // The last line of defence: a table the game cannot seat (three sides for a 1v1 game, a team in a game of single players) never reaches
+    // the game, which would leave players out or seat teammates against each other. The REST routes refuse it first with a clear answer;
+    // this catches the socket paths, and tells the players it was not started.
+    const problem = tableProblem(game, { groups: groups.length, groupSize: Math.max(0, ...groups.map((g) => g.players.length)) });
+    if (problem) {
+      console.warn('[matchmaker] refused to start a match: ' + problem);
+      for (const g of groups) for (const p of g.players) if (p.socketId) this.namespace.to(p.socketId).emit('error', { message: problem, code: 'TABLE_NOT_SUPPORTED' });
+      return;
+    }
+
     const key = this.partitionKey(game, tenantId, config, 'hosted');
     const pool = this.partitions.get(key) ?? [];
     const groupIds = new Set(groups.map(g => g.id));

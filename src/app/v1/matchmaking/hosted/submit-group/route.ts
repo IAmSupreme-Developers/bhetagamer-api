@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withApiKey } from '@/lib/gaas/middleware';
-import { resolveMatchConfig } from '@/lib/games/shared/game-configs';
+import { resolveMatchConfig, tableProblem } from '@/lib/games/shared/game-configs';
 import socketEventbus from '@/lib/socket/eventbus';
 import type { HostedSubmitGroupPayload } from '@/lib/socket/eventbus';
 import type { GameType } from '@/lib/gaas/types';
@@ -46,6 +46,7 @@ export const runtime = 'nodejs';
  *
  * 📤 SENDS BACK:
  *   - 200 `{groupId, playerCount}` on success
+ *   - 422 if the game cannot seat a group of that size (a team in a game of single players)
  *   - 409 if fewer than groupMinSize playerIds resolved to a live
  *     connection
  *   - 503 if no game server responded in time (game not running)
@@ -68,6 +69,10 @@ export async function POST(req: NextRequest) {
     } catch {
       return NextResponse.json({ error: `Unknown game: ${game}` }, { status: 400 });
     }
+
+    // A game of single players is not given a team (see GAME_TABLE_LIMITS in game-configs.ts).
+    const tooBig = tableProblem(game, { groupSize: playerIds.length });
+    if (tooBig) return NextResponse.json({ error: tooBig, code: 'table_not_supported' }, { status: 422 });
 
     const TIMEOUT_MS = Math.min(10_000, Math.max(100, body?.timeout_ms ?? 3_000));
 

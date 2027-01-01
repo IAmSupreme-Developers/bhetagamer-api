@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withApiKey } from '@/lib/gaas/middleware';
-import { resolveMatchConfig } from '@/lib/games/shared/game-configs';
+import { resolveMatchConfig, tableProblem } from '@/lib/games/shared/game-configs';
 import socketEventbus from '@/lib/socket/eventbus';
 import type { HostedStartMatchPayload } from '@/lib/socket/eventbus';
 import type { GameType } from '@/lib/gaas/types';
@@ -38,6 +38,7 @@ export const runtime = 'nodejs';
  *     player's OWN client learns about it the normal way (their game's
  *     own "started" event, e.g. fight:started for fight-arena)
  *   - 409 if fewer than minGroups were found among the given groupIds
+ *   - 422 if the game cannot seat that many groups (a 1v1 game given three) or cannot deal the table
  *   - 503 if no game server responded in time
  *   - 400 for a missing/unknown game or malformed body
  */
@@ -58,6 +59,11 @@ export async function POST(req: NextRequest) {
     } catch {
       return NextResponse.json({ error: `Unknown game: ${game}` }, { status: 400 });
     }
+
+    // A game that cannot seat this many sides is told so here, before anything starts (chess, checkers, connect4, tictactoe, pool, archery and
+    // football seat exactly two sides of one player; see GAME_TABLE_LIMITS).
+    const tooBig = tableProblem(game, { groups: groupIds.length });
+    if (tooBig) return NextResponse.json({ error: tooBig, code: 'table_not_supported' }, { status: 422 });
 
     const TIMEOUT_MS = Math.min(10_000, Math.max(100, body?.timeout_ms ?? 3_000));
 

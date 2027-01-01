@@ -120,6 +120,56 @@ export const GAME_MATCH_CONFIGS: Record<GameType, MatchConfig> = {
   },
 };
 
+// ── What a game can seat ───────────────────────────────────────────────
+//
+// Matchmaking only forms groups; what a group MEANS is each game's own business. A game whose rules are written for exactly two sides of
+// one player (every board game here, archery, pool, football) cannot play a 2v2 or a table of three sides, and must never be handed one:
+// before this, a tenant asking tictactoe for a table of three saw the third player silently left out, checkers and chess put two
+// teammates against each other, and archery started nothing while answering "started". So such a game says what it seats HERE, its own
+// entry, and every way a table gets made (a tenant's matchConfig, a submitted group, a started match) is held to it.
+//
+// A game with no entry seats whatever matchmaking allows (chkobe decides by its deck, ludo and fight-arena by their own engines).
+export interface TableLimits {
+  groups:    { min: number; max: number };
+  groupSize: { min: number; max: number };
+}
+
+const TWO_SIDES_OF_ONE: TableLimits = { groups: { min: 2, max: 2 }, groupSize: { min: 1, max: 1 } };
+
+const GAME_TABLE_LIMITS: Partial<Record<GameType, TableLimits>> = {
+  chess:     TWO_SIDES_OF_ONE,
+  checkers:  TWO_SIDES_OF_ONE,
+  connect4:  TWO_SIDES_OF_ONE,
+  tictactoe: TWO_SIDES_OF_ONE,
+  pool:      TWO_SIDES_OF_ONE,
+  archery:   TWO_SIDES_OF_ONE,
+  football:  TWO_SIDES_OF_ONE,
+};
+
+/** What the game seats, or undefined when matchmaking's own bounds are all it has. */
+export function getTableLimits(game: string): TableLimits | undefined {
+  return GAME_TABLE_LIMITS[game as GameType];
+}
+
+/**
+ * Why a table of this shape cannot be played by `game`, or null when it can (or the game has no limits). Give the number of groups and/or the
+ * size of the biggest group; what is not given is not checked. The words are for a tenant to read.
+ */
+export function tableProblem(game: string, table: { groups?: number; groupSize?: number }): string | null {
+  const limits = getTableLimits(game);
+  if (!limits) return null;
+  const shape = limits.groups.max === limits.groups.min && limits.groupSize.max === 1
+    ? `${limits.groups.max} sides of 1 player`
+    : `${limits.groups.min}-${limits.groups.max} groups of ${limits.groupSize.min}-${limits.groupSize.max} players`;
+  if (table.groups !== undefined && (table.groups > limits.groups.max || table.groups < 1)) {
+    return `${game} seats ${shape}; ${table.groups} groups were given`;
+  }
+  if (table.groupSize !== undefined && table.groupSize > limits.groupSize.max) {
+    return `${game} seats ${shape}; a group of ${table.groupSize} players was given`;
+  }
+  return null;
+}
+
 /** Convenience getter — throws if game is not registered */
 export function getMatchConfig(game: GameType): MatchConfig {
   const config = GAME_MATCH_CONFIGS[game];
@@ -169,6 +219,16 @@ export function resolveMatchConfig(game: GameType, overrides?: Partial<MatchConf
     maxGroups:    clamp(overrides.maxGroups    ?? base.maxGroups,    BOUNDS.maxGroups),
     lobbyWaitMs:  clamp(overrides.lobbyWaitMs  ?? base.lobbyWaitMs,  BOUNDS.lobbyWaitMs),
   };
+
+  // A game that can only seat one shape of table is never asked for another (see GAME_TABLE_LIMITS above): the request is brought back to
+  // what the game plays, and the tenant sees the resolved values in the session it gets back.
+  const limits = getTableLimits(game);
+  if (limits) {
+    merged.groupMinSize = clamp(merged.groupMinSize, limits.groupSize);
+    merged.groupMaxSize = clamp(merged.groupMaxSize, limits.groupSize);
+    merged.minGroups    = clamp(merged.minGroups,    limits.groups);
+    merged.maxGroups    = clamp(merged.maxGroups,    limits.groups);
+  }
 
   // Cross-field sanity — a max below its own min is nonsensical (no
   // group could ever be valid), not just out of range.

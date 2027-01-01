@@ -168,6 +168,13 @@ Each game has its OWN `afk.ts` (or package config) that takes the timers and the
 - Test it with a real match of three: the resigner gone from the game state, the others told, the next clock running, the resigner hearing nothing more (`test/ludo-resign.test.ts`, `test/resign-general.test.ts`).
 - Katika keeps a player in an "active game" while their bet is `placed`: the bet is only settled when the whole match ends. Settling the resigner at once is a payout rule (`placesPaid`) and is the owner's to decide.
 
+## What a game seats (every game: one entry, one reading)
+
+- Matchmaking only forms groups; what a group means is the game's own business. A game written for exactly two sides of one player (every board game, archery, pool, football) must say so in `GAME_TABLE_LIMITS` in `src/lib/games/shared/game-configs.ts` (its own entry). That one entry does three things: a tenant's `matchConfig` is brought back to it (`resolveMatchConfig`), the two hosted routes refuse a table that is too big with a 422 `table_not_supported` (`tableProblem`), and the matchmaker's `startMatch` refuses it last of all and tells every player (`TABLE_NOT_SUPPORTED`). A game with no entry seats whatever matchmaking allows (chkobe decides by its deck with `dealPlan`; ludo and fight-arena by their engines).
+- A new game that seats exactly two sides of one adds its line there and its name to `TWO_SIDES` / `SOCKET_GAMES` in `test/group-games.test.ts`. Before this, asking tictactoe for three sides left the third player out without a word, checkers, chess and pool put two teammates against each other, connect4 seated four in a two-player game and archery started nothing while answering that it had.
+- The end report of EVERY game is built by `resultGroups` (`shared/result-groups.ts`): one group per side, a team wins or loses as a whole, a place belongs to a side. Chess used to build its own copy; it now uses the shared one. Never write a second builder.
+- Observed, not changed (owner's OK needed, it changes what a tenant receives): on a resignation the shared handler takes the resigner's seat out of the room before the match is reported, so tictactoe, connect4, checkers and archery list only the WINNER's side in `game.ended`; chess and pool keep both sides. Pinned in `test/group-games.test.ts` (`REPORT_DROPS_THE_RESIGNER`).
+
 ## Pitfalls already hit
 
 - Quote every path with spaces in scripts; an unquoted backup path once left six deliberate breaks in the source (reverted by hand and checked).
