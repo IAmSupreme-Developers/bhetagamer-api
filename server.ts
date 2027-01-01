@@ -13,6 +13,7 @@ import { initializeConnect4Handlers } from '@/lib/games/connect4/socket-handlers
 import { initializePoolHandlers } from '@/lib/games/pool/socket-handlers';
 import { initializeHexGLHandlers } from '@/lib/games/hexgl/socket-handlers';
 import { initializeChkobeHandlers } from '@/lib/games/chkobe/socket-handlers';
+import { guardSockets } from '@/lib/socket/guard';
 import { initializeArcheryHandlers } from '@/lib/games/archery/socket-handlers';
 import { initializeLudoHandlers } from '@/lib/games/ludo/socket-handlers';
 import { initializeFightArenaHandlers } from '@/lib/games/fight-arena/socket-handlers';
@@ -134,6 +135,8 @@ app.prepare().then(async () => {
   // Initialize Socket.IO
   const socketServer = getSocketIO(server);
   io = socketServer;
+  // Before ANY game registers its namespace: one handler that throws must not be able to take the whole server down (see the file).
+  guardSockets(socketServer);
 
   // Initialize game handlers
   initializeChessGameHandlers(socketServer);
