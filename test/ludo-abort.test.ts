@@ -332,9 +332,25 @@ async function playSteps(live: any, steps: number): Promise<{ played: Act[]; sta
   return { played, state };
 }
 
+/** A fixed sequence of "random" numbers (the dice are Math.random on the server, which runs in this process). Returns the function that puts the real one back. */
+function seedMath(seed: number): () => void {
+  const real = Math.random;
+  let s = seed >>> 0;
+  Math.random = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+  return () => { Math.random = real; };
+}
+
 test('record: game.ended carries every roll and move in order, the setup, and a final state equal to the server\'s own', async () => {
-  const live = await startQueued('rec');
-  const { played, state } = await playSteps(live, 16);
+  // Fixed dice. With real ones, a 6 (needed to leave the base) sometimes does not come up in 16 rolls, and then no move is ever played: the test
+  // failed about 1 run in 3 for that reason alone, whatever the code did.
+  const unseed = seedMath(11);
+  let live: any; let played: Act[]; let state: any;
+  try {
+    live = await startQueued('rec');
+    ({ played, state } = await playSteps(live, 16));
+  } finally {
+    unseed();
+  }
   assert.ok(played.length >= 8 && played.some((a) => a.type === 'move'), 'a real sequence with moves was played');
   live.X.emit('game:resign', { roomId: live.roomId, playerId: live.X.playerId });
   const t = Date.now();
