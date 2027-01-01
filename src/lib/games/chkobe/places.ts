@@ -5,13 +5,15 @@
  */
 
 /**
- * The places this match decides: `gameRules.placesPaid` when it is a whole number from 1 to players minus 1, else undefined (every place is
- * played, the original behaviour). Players minus 1 already decides every place, since the last one is left over.
+ * The places this match decides: `gameRules.placesPaid` when it is a whole number from 1 to SIDES minus 1, else undefined (every place is
+ * played, the original behaviour). A place belongs to a side (one player alone, or a team), so what is counted is the sides, not the players: a
+ * table of 2v2 has two sides and can decide one place, whatever its four players. Sides minus 1 already decides every place, since the last one is
+ * left over.
  */
-export function resolvePlacesPaid(gameRules: unknown, playerCount: number): number | undefined {
+export function resolvePlacesPaid(gameRules: unknown, sideCount: number): number | undefined {
   if (typeof gameRules !== 'object' || gameRules === null || Array.isArray(gameRules)) return undefined;
   const n = (gameRules as { placesPaid?: unknown }).placesPaid;
-  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > playerCount - 1) return undefined;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > sideCount - 1) return undefined;
   return n;
 }
 

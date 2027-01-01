@@ -45,14 +45,14 @@ function resolveRoomChkobeAfk(sockets: (Socket | null | undefined)[]) {
 }
 
 /** The rules this room plays by: the shipped ones, plus the places the tenant asked to decide (first connected player's session that carries a value wins). */
-function resolveRoomRules(sockets: (Socket | null | undefined)[], playerCount: number) {
+function resolveRoomRules(sockets: (Socket | null | undefined)[], sideCount: number) {
   let gameRules: unknown;
   for (const s of sockets) {
     if (!s) continue;
     const session = requireSession(s);
     if (gameRules === undefined && session?.gameRules) gameRules = session.gameRules;
   }
-  const placesPaid = resolvePlacesPaid(gameRules, playerCount);
+  const placesPaid = resolvePlacesPaid(gameRules, sideCount);
   return placesPaid === undefined ? CHKOBE_RULES : { ...CHKOBE_RULES, placesPaid };
 }
 
@@ -323,7 +323,7 @@ export const initializeChkobeHandlers = (io: SocketIOServer) => {
     const botBias = resolveBotBias(sockets);
     // The AFK limits of THIS match: the tenant's gameRules / afkConfig, bounded, else the fixed numbers (120 s, warning at 90 s).
     const afk = resolveRoomChkobeAfk(sockets);
-    const rules = resolveRoomRules(sockets, players.length);
+    const rules = resolveRoomRules(sockets, resolvedGroups.length);
     const engine = new ChkobeEngine(rules, players.map(p => p.id), resolvedGroups, botBias);
     const gameState = engine.getState();
 
