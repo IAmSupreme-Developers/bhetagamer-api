@@ -136,6 +136,21 @@ test('a table that does not fit is named in words a tenant can read; a table tha
   assert.equal(cfg.tableProblem('fight-arena', { groups: 7, groupSizes: [5, 5] }), null, 'a game with no table is not held to one');
 });
 
+// A name every object inherits is not a game. A plain-object lookup used to answer for them, so "game=constructor" was treated as a game: the route waited for
+// a game server that does not exist and came back 503 (and the "table of constructor" was the Object function, which would have thrown on use).
+const INHERITED = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString', '__defineGetter__'];
+
+test('a name every object inherits is not a game: no config, no table, no afk config, and asking about one never throws by accident', () => {
+  for (const name of INHERITED) {
+    assert.throws(() => cfg.getMatchConfig(name as any), /No MatchConfig registered/, name);
+    assert.throws(() => cfg.resolveMatchConfig(name as any, { groupMaxSize: 2 }), /No MatchConfig registered/, name);
+    assert.throws(() => cfg.resolveMatchConfig(name as any, undefined), /No MatchConfig registered/, name);
+    assert.throws(() => cfg.getAfkConfig(name as any), /No AfkConfig registered/, name);
+    assert.equal(cfg.getGameTable(name), undefined, name);
+    assert.equal(cfg.tableProblem(name, { groups: 9, groupSizes: [9] }), null, name);
+  }
+});
+
 // ───────────────────────────── part 1b: the gate in the matchmaker ─────────────────────────────
 
 function fakeNs() {
@@ -273,6 +288,15 @@ test('the same requests are NOT refused for a game that can seat them (it gets a
     assert.notEqual((await route('submit-group', game, { playerIds: ['x'], timeout_ms: 100 })).status, 422, game);
   }
   assert.notEqual((await route('start-match', 'chkobe', { groupIds: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], timeout_ms: 100 })).status, 422, 'chkobe seats eight');
+});
+
+test('a name every object inherits is a 400 (unknown game) at the routes, not a wait for a game server and a 503', async () => {
+  for (const name of INHERITED) {
+    const a = await route('start-match', name, { groupIds: ['a', 'b'], timeout_ms: 100 });
+    assert.equal(a.status, 400, 'start-match ' + name);
+    const b = await route('submit-group', name, { playerIds: ['x'], timeout_ms: 100 });
+    assert.equal(b.status, 400, 'submit-group ' + name);
+  }
 });
 
 test('chkobe: a team of two is refused at the routes (one player to a group, for now)', async () => {

@@ -56,9 +56,18 @@ export const GAME_TABLES: Readonly<Partial<Record<GameType, Readonly<TableShape>
   chkobe:    { groups: { min: 2, max: 8 }, groupSize: { min: 1, max: 1 } },
 };
 
+/**
+ * A game's own entry in one of these registries, or undefined. Only a key the registry really holds counts: a plain object also answers for the names
+ * every object inherits (__proto__, constructor, toString, ...), which is how a request for "game=constructor" used to be treated as a game, wait for
+ * a game server that does not exist, and come back as a 503 (and "the table of constructor" was a function).
+ */
+function own<T>(registry: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(registry, key) ? registry[key] : undefined;
+}
+
 /** What the game seats, or undefined when matchmaking's own bounds are all it has. */
 export function getGameTable(game: string): Readonly<TableShape> | undefined {
-  return GAME_TABLES[game as GameType];
+  return own(GAME_TABLES as Readonly<Record<string, Readonly<TableShape>>>, game);
 }
 
 /**
@@ -175,7 +184,7 @@ for (const game of Object.keys(GAME_TABLES) as GameType[]) {
 
 /** Convenience getter — throws if game is not registered */
 export function getMatchConfig(game: GameType): MatchConfig {
-  const config = GAME_MATCH_CONFIGS[game];
+  const config = own(GAME_MATCH_CONFIGS, game);
   if (!config) throw new Error(`No MatchConfig registered for game: ${game}`);
   return config;
 }
@@ -255,7 +264,7 @@ const GAME_AFK_CONFIGS: Partial<Record<GameType, AfkConfig>> = {
 
 /** Convenience getter — throws if game has no AFK config registered */
 export function getAfkConfig(game: GameType): AfkConfig {
-  const config = GAME_AFK_CONFIGS[game];
+  const config = own(GAME_AFK_CONFIGS as Readonly<Record<string, AfkConfig>>, game);
   if (!config) throw new Error(`No AfkConfig registered for game: ${game}`);
   return config;
 }
